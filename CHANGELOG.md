@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1 - 2026-11-26
+
+- The daemon runs as `fili-im-daemon` in ps, top and pkill, so it is never mistaken for the window.
+
 ## 0.5.0 - 2026-11-26
 
 - The Window button of the header is the kit's (`fili-ui` v0.7.1): a click maximizes the column (niri's Mod+F) or gives it back its
