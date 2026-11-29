@@ -103,6 +103,8 @@ fn main() {
     }
     let cli = Cli::parse();
     if matches!(cli.command, Some(Cmd::Daemon)) {
+        // Never mistaken for the window in ps, top or pkill
+        fili_im::process_name::set("fili-im-daemon");
         std::process::exit(fili_im::daemon::run());
     }
     if let Err(e) = run(cli) {

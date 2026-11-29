@@ -145,8 +145,10 @@ Rectangle {
         player.stop();
         autoplay = true;
         playerError = "";
-        player.source = playable && path !== "" ? (remote ? path : "file://" + encodeURI(path)) : "";
+        // From the path itself: `remote` may still hold the previous path's value here
+        player.source = playable ? playerSource.url(path) : "";
     }
+    PlayerSource { id: playerSource }
     onKindChanged: if (!playable) player.source = ""
 
     Keys.onEscapePressed: close()

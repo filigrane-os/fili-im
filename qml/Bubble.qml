@@ -211,14 +211,17 @@ Rectangle {
                 sourceSize.width: 640
                 fillMode: Image.PreserveAspectCrop   // cover: a tall picture fills the box (cropped) instead of floating in black bars
             }
-            Rectangle {
-                visible: b.isVideo && picture.shown.status === Image.Ready
-                anchors.centerIn: parent
-                width: 44
-                height: 44
-                radius: 22
-                color: FiliTheme.alpha(FiliTheme.backgroundDeep, 0.6)
-                Text { anchors.centerIn: parent; text: "▶"; font.pixelSize: 18; color: FiliTheme.text }
+            // A received video plays here; its button (or Space) opens Quick Look where it stopped
+            VideoLink {
+                id: clip
+                anchors.fill: parent
+                visible: b.isVideo
+                message: b.isVideo ? b.message.id : 0
+                poster: b.isVideo && b.thumbPath !== "" ? "file://" + encodeURI(b.thumbPath) : ""
+                compact: true
+                onExpand: at => win.quickLook(b.message.id, at)
+                onPositionChanged: if (position > 0) win.videoPositions[b.message.id] = position
+                Connections { target: win; function onStopInline() { clip.pause(); } }
             }
             FiliSpinner { anchors.centerIn: parent; size: 72; visible: b.fetching && picture.shown.status !== Image.Ready }
             Text {
@@ -229,7 +232,7 @@ Rectangle {
                 font.pixelSize: FiliTheme.sizeList
                 color: FiliTheme.muted
             }
-            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: b.isPicture && b.mediaPath === "" ? b.fetchMedia(true) : win.quickLook(b.message.id) }
+            MouseArea { anchors.fill: parent; enabled: !b.isVideo; cursorShape: Qt.PointingHandCursor; onClicked: b.isPicture && b.mediaPath === "" ? b.fetchMedia(true) : win.quickLook(b.message.id) }
         }
         Text {
             visible: b.showsPicture && b.mediaInfo !== ""
