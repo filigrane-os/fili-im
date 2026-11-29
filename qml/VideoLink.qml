@@ -1,5 +1,6 @@
 // A video page (YouTube, Instagram, TikTok, Vimeo… whatever yt-dlp knows) played in place: the stream is looked up when
 // it starts, then read by the player; if it cannot be, mpv is offered. Used inline in a bubble and full size in Quick Look.
+// With `message`, a received video instead: streamed by the daemon (`media.stream`), or saved first when it cannot be.
 import QtQuick
 import QtMultimedia
 import Fili.Im
@@ -8,6 +9,7 @@ import Fili.UI
 Item {
     id: v
     property string url: ""
+    property int message: 0            // a received video (message id): played from the daemon, not looked up
     property string poster: ""         // picture shown until it plays
     property bool compact: false       // in a bubble: a button to open Quick Look
     property bool autoplay: false
@@ -28,8 +30,32 @@ Item {
         phase = "resolving";
         error = "";
         resumed = false;
+        if (message > 0) {
+            const id = message;
+            win.rpc("media.stream", { message: id }, r => { if (id === v.message) v.playSource(r.path ? playerSource.url(r.path) : r.url); }, () => v.fetchThenPlay());
+            return;
+        }
         rid = Conversations.resolveVideo(url);
     }
+    function playSource(address) {
+        if (!address) { phase = "error"; return; }
+        player.source = address;
+        phase = "ready";
+        player.play();
+    }
+    // A received video that cannot be streamed (no address, expired link): the saved copy is played
+    function fetchThenPlay() {
+        const id = message;
+        phase = "resolving";
+        win.rpc("media.fetch", { message: id, retry: true }, r => { if (id === v.message) v.playSource(playerSource.url(r.path)); },
+                e => { if (id === v.message) { v.phase = "error"; v.error = (e && e.message) || ""; } });
+    }
+    // "Play in mpv": the link, or the saved copy of a received video
+    function playElsewhere() {
+        if (message <= 0) { if (!Conversations.playLink(url)) Conversations.openUrl(url); return; }
+        win.rpc("media.fetch", { message: message, retry: true }, r => { if (!Conversations.playLink(r.path)) Conversations.openUrl(playerSource.url(r.path)); });
+    }
+    PlayerSource { id: playerSource }
     function toggle() {
         if (phase === "idle" || phase === "error") start();
         else if (playing) player.pause(); else player.play();
@@ -37,6 +63,7 @@ Item {
     function pause() { player.pause(); }
     function stop() { player.stop(); player.source = ""; phase = "idle"; }
     onUrlChanged: { player.stop(); player.source = ""; phase = "idle"; if (autoplay && url !== "") start(); }
+    onMessageChanged: { player.stop(); player.source = ""; phase = "idle"; }
     Component.onCompleted: if (autoplay && url !== "") start()
     // Full-size use (Quick Look): plays when it becomes visible, stops when it is closed
     onAutoplayChanged: { if (autoplay && url !== "" && phase === "idle") start(); else if (!autoplay && !compact) stop(); }
@@ -57,7 +84,10 @@ Item {
         videoOutput: out
         // Follows the default output of the system (a fixed AudioOutput keeps the one it found when it was created)
         audioOutput: AudioOutput { device: outputs.defaultAudioOutput }
-        onErrorOccurred: (e, text) => { v.phase = "error"; v.error = text; }
+        onErrorOccurred: (e, text) => {
+            if (v.message > 0 && String(player.source).indexOf("http") === 0) { v.fetchThenPlay(); return; }
+            v.phase = "error"; v.error = text;
+        }
         onMediaStatusChanged: if (mediaStatus === MediaPlayer.LoadedMedia && v.startAt > 0 && !v.resumed) { v.resumed = true; player.position = v.startAt; }
     }
 
@@ -110,7 +140,7 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             label: Conversations.tr("Play in mpv")
             primary: true
-            onClicked: { if (!Conversations.playLink(v.url)) Conversations.openUrl(v.url); }
+            onClicked: v.playElsewhere()
         }
     }
     MouseArea {
@@ -140,7 +170,7 @@ Item {
         }
     }
     FiliIconButton {
-        visible: v.compact && v.phase !== "idle"
+        visible: v.compact && (v.phase !== "idle" || v.message > 0)
         anchors { top: parent.top; right: parent.right; margins: FiliTheme.space1 }
         name: "maximize"
         tip: Conversations.tr("Open in Quick Look")

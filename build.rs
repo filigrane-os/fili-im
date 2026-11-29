@@ -35,6 +35,7 @@ fn main() {
                 "qml/SwitchCard.qml",
                 "qml/EmojiPicker.qml",
                 "qml/QuickLook.qml",
+                "qml/PlayerSource.qml",
                 "qml/Avatar.qml",
                 "qml/VideoLink.qml",
                 "qml/ContactCard.qml",
