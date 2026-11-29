@@ -1,6 +1,10 @@
 # Changelog
 
-## 0.5.1 - 2026-11-26
+## 0.5.1 - 2026-11-29
+
+- A received video plays in place in its bubble; its button or Space continues it in Quick Look.
+- Quick Look plays streamed videos again instead of "Attempting to play invalid Qt resource".
+- A window that was killed no longer stays a zombie nor keeps the next one from opening.
 
 - The daemon runs as `fili-im-daemon` in ps, top and pkill, so it is never mistaken for the window.
 - A person with conversations on several platforms opens again on the platform tab last used with them instead of
