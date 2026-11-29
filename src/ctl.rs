@@ -103,8 +103,16 @@ pub fn serve(on_action: impl Fn(String) + Send + 'static) {
     });
 }
 
+/// A running process: a window that was killed stays a zombie (state Z) until its parent waits for it, and its socket
+/// must not count, or no window could open any more.
 fn alive(pid: &str) -> bool {
-    Path::new(&format!("/proc/{pid}")).is_dir()
+    if pid.is_empty() || !pid.bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    let Ok(stat) = fs::read_to_string(Path::new("/proc").join(pid).join("stat")) else { return false };
+    // "pid (comm) S ...": comm may hold spaces and parentheses, the state follows the last ')'
+    let state = stat.rsplit_once(')').and_then(|(_, rest)| rest.trim_start().chars().next());
+    state.is_some_and(|c| c != 'Z' && c != 'X')
 }
 
 /// The socket of the requested pid, otherwise of the most recently started window.
@@ -145,11 +153,17 @@ pub fn focus_existing() -> bool {
 pub fn show_window(actions: &[String]) {
     if target(None).is_none() {
         let Ok(exe) = std::env::current_exe() else { return };
-        let _ = std::process::Command::new(exe)
+        let child = std::process::Command::new(exe)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .spawn();
+        // Waited for when it ends, so the daemon does not keep it as a zombie
+        if let Ok(mut child) = child {
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+        }
         for _ in 0..50 {
             if target(None).is_some() {
                 break;
@@ -194,6 +208,25 @@ pub fn run(args: &[String]) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_zombie_window_is_not_alive() {
+        assert!(alive(&std::process::id().to_string()));
+        assert!(!alive("999999999"));
+        assert!(!alive("../self"), "only pids");
+        // Ended but not waited for: a zombie, like a killed window whose parent has not reaped it
+        let mut child = std::process::Command::new("true").spawn().unwrap();
+        let pid = child.id().to_string();
+        for _ in 0..100 {
+            if !alive(&pid) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(Path::new("/proc").join(&pid).is_dir(), "still listed in /proc");
+        assert!(!alive(&pid));
+        child.wait().unwrap();
+    }
 
     #[test]
     fn known_action_is_forwarded() {
