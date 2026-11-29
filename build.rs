@@ -28,6 +28,7 @@ fn main() {
                 "qml/Bubble.qml",
                 "qml/Composer.qml",
                 "qml/Drafts.qml",
+                "qml/PersonTabs.qml",
                 "qml/PairDialog.qml",
                 "qml/AboutCard.qml",
                 "qml/ShortcutsCard.qml",

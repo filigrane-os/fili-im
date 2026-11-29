@@ -3,6 +3,8 @@
 ## 0.5.1 - 2026-11-26
 
 - The daemon runs as `fili-im-daemon` in ps, top and pkill, so it is never mistaken for the window.
+- A person with conversations on several platforms opens again on the platform tab last used with them instead of
+  All conversations; the choice is kept across sessions.
 
 ## 0.5.0 - 2026-11-26
 

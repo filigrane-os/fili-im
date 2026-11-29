@@ -104,7 +104,13 @@ ApplicationWindow {
         const ids = groupIds(current);
         return chatById(ids.includes(targetPick) ? targetPick : (ids.includes(lastMessageChat) ? lastMessageChat : current));
     }
-    function setScope(s) { scope = s; targetPick = 0; replyTo = null; conversation.load(); }
+    function setScope(s) { scope = s; targetPick = 0; replyTo = null; personTabs.remember(current, s, groupIds(current)); conversation.load(); }
+    // The platform tab last used with each person, kept across sessions: opening the person comes back to it
+    PersonTabs {
+        id: personTabs
+        Component.onCompleted: load(Conversations.uiGet("person_tabs"))
+        onChanged: json => Conversations.uiSet("person_tabs", json)
+    }
     function groupUnread(id) { return groupIds(id).reduce((n, x) => { const c = chatById(x); return n + (c && c.unread > 0 ? c.unread : 0); }, 0); }
     // The list: a person with several conversations is one row (the latest message, all the unread)
     readonly property var rows: {
@@ -351,7 +357,7 @@ ApplicationWindow {
         }
         if (!tabs.includes(id)) tabs = tabs.concat([id]);
         current = id;
-        scope = 0;
+        scope = personTabs.recall(id, groupIds(id));
         if (accountFocus && groupIds(id).length > 1) {
             const mine = groupIds(id).map(chatById).find(c => c && c.account === filter.slice(8));
             if (mine) scope = mine.id;
@@ -425,7 +431,7 @@ ApplicationWindow {
                 // A conversation of a person who has several: its own platform view (a notification of that platform)
                 const id = parseInt(name.slice(10));
                 win.openChat(id);
-                if (win.grouped && id !== win.current) win.setScope(id);
+                if (win.grouped && win.scope !== id && id !== win.current) win.setScope(id);
                 win.raise(); win.requestActivate();
             }
             else if (name === "about") aboutCard.show();
