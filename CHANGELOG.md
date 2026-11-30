@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0 - 2026-11-30
+
+- fili-ui kit v0.9.1 and the night ink look of Facteur: header, sidebar under small-capital headings, list on the neutral selection, empty states with the Filigrane mark.
+- Voice messages and audio files play in their bubble.
+
 ## 0.5.1 - 2026-11-29
 
 - A received video plays in place in its bubble; its button or Space continues it in Quick Look.
