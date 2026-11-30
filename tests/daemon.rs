@@ -271,6 +271,43 @@ fn daemon_end_to_end() {
 }
 
 #[test]
+fn the_command_line_sends_a_file() {
+    let world = World::new();
+    let daemon = world.daemon();
+    let mut c = world.client();
+    c.call("subscribe", json!({}));
+    c.call("account.add", json!({"platform": "fake"}));
+    c.call("account.pair", json!({"account": "fake-1"}));
+    c.wait_event(|e| e["event"] == "account" && e["account"]["state"] == "connected");
+    let chats = c.until("chats.list", json!({}), |r| r.as_array().is_some_and(|a| a.len() == 2));
+    let paul = chat_id(&chats, "Paul");
+    let file = world.root.join("report.pdf");
+    std::fs::write(&file, b"%PDF-1.7").unwrap();
+    let cli = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_fili-im"))
+            .args(args)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", world.home())
+            .env("XDG_RUNTIME_DIR", world.root.join("run"))
+            .output()
+            .unwrap()
+    };
+    let out = cli(&["send", &paul.to_string(), "--file", file.to_str().unwrap(), "--json"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let sent: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(sent["kind"], "file", "{sent}");
+    assert_eq!(sent["media"]["name"], "report.pdf");
+    // A missing file sends nothing
+    let out = cli(&["send", &paul.to_string(), "--file", "/nonexistent/x.pdf"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("not a file"));
+    let out = cli(&["send", &paul.to_string()]);
+    assert!(!out.status.success(), "nothing to send");
+    daemon.stop(&mut c);
+}
+
+#[test]
 fn a_second_daemon_exits_quietly() {
     // Own world: the first test may run in parallel.
     let root = std::env::temp_dir().join(format!("fili-im-daemon-single-{}", std::process::id()));
