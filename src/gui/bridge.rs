@@ -496,12 +496,7 @@ impl qobject::Conversations {
     }
 
     pub fn open_path(&self, path: &QString) {
-        let _ = std::process::Command::new("xdg-open")
-            .arg(path.to_string())
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn();
+        crate::window::open_and_focus(&path.to_string());
     }
 
     pub fn ask_lia(&self) {
@@ -612,12 +607,7 @@ impl qobject::Conversations {
         let url = url.to_string();
         // Only what the user can open on purpose: web links and local files, never an option for xdg-open
         if url.starts_with("https://") || url.starts_with("http://") || url.starts_with("file://") || url.starts_with("mailto:") {
-            let _ = std::process::Command::new("xdg-open")
-                .arg(url)
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn();
+            crate::window::open_and_focus(&url);
         }
     }
 
