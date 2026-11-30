@@ -34,3 +34,7 @@ cxx-qt-build = { version = "0.10.0", optional = true }
 [profile.release]
 lto = "thin"
 strip = true
+
+# DEV ONLY (encre-nuit): the local kit until its release is tagged
+[patch."https://github.com/filigrane-os/fili-ui"]
+fili-ui = { path = "../fili-ui" }

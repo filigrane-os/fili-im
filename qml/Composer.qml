@@ -24,7 +24,7 @@ Rectangle {
     property var files: []
     color: FiliTheme.background
     height: bar.height + chips.height + inputFlick.height + 2 * FiliTheme.space2 + FiliTheme.borderWidth
-    Rectangle { anchors { left: parent.left; right: parent.right; top: parent.top } height: FiliTheme.borderWidth; color: FiliTheme.border }
+    Rectangle { anchors { left: parent.left; right: parent.right; top: parent.top } height: FiliTheme.borderWidth; color: FiliTheme.divider }
 
     // ---- Voice messages: the microphone is recorded to an Ogg Opus file and sent as a voice note --------------------
     property string voiceFile: ""

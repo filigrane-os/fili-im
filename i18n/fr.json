@@ -380,5 +380,7 @@
  "Restart Service": "Redémarrer le service",
  "Restarting the service…": "Redémarrage du service…",
  "Pause": "Pause",
- "Cannot be played": "Lecture impossible"
+ "Cannot be played": "Lecture impossible",
+ "Write": "Écrire",
+ "Back": "Précédent"
 }

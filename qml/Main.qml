@@ -417,7 +417,7 @@ ApplicationWindow {
         const i = list.findIndex(c => c.id === current);
         openChat(list[Math.max(0, Math.min(list.length - 1, i + step))].id);
     }
-    function openSearch() { searchOpen = true; searchInput.forceActiveFocus(); }
+    function openSearch() { searchOpen = true; searchInput.focusField(); }
     function runSearch() {
         query = searchInput.text.trim();
         if (query === "") { results = []; return; }
@@ -500,46 +500,73 @@ ApplicationWindow {
         height: visible ? FiliTheme.toolbarHeight : 0
         color: win.attending ? FiliTheme.accentColor : FiliTheme.background
         MouseArea { anchors.fill: parent; z: -1; enabled: win.attending; onClicked: win.attentionText = "" }
-        Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: FiliTheme.borderWidth; color: FiliTheme.border }
-        // Back / forward through the conversations shown (Alt+Left / Alt+Right)
-        FiliNavCapsule {
+        Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: FiliTheme.borderWidth; color: FiliTheme.divider }
+        // Back / forward through the conversations shown (Alt+Left / Alt+Right), then the main action: write to someone (Ctrl+K)
+        Row {
             id: nav
-            x: FiliTheme.margin
+            x: FiliTheme.margin - FiliTheme.space1
             anchors.verticalCenter: parent.verticalCenter
-            canBack: win.canBack
-            canForward: win.canForward
-            onBack: win.walk(-1)
-            onForward: win.walk(1)
+            spacing: FiliTheme.space3
+            FiliNavCapsule {
+                anchors.verticalCenter: parent.verticalCenter
+                accented: win.attending
+                ink: win.onAccent
+                backTip: Conversations.tr("Back")
+                forwardTip: Conversations.tr("Forward")
+                canBack: win.canBack
+                canForward: win.canForward
+                onBack: win.walk(-1)
+                onForward: win.walk(1)
+            }
+            FiliButton {
+                anchors.verticalCenter: parent.verticalCenter
+                filled: true
+                iconName: "pencil"
+                label: Conversations.tr("Write")
+                onClicked: switchCard.show()
+            }
         }
-        Column {
-            anchors { left: nav.right; leftMargin: FiliTheme.space3; right: tools.left; rightMargin: FiliTheme.space3; verticalCenter: parent.verticalCenter }
+        // Title of the place and its counts (in the mono font, as in every fili-* header), set by their baselines as
+        // FiliHeader does: the second baseline `pitch` under the first, the pair centred on the cap height
+        Item {
+            id: titleBlock
+            anchors { left: nav.right; leftMargin: FiliTheme.space5; right: tools.left; rightMargin: FiliTheme.space3; verticalCenter: parent.verticalCenter }
+            readonly property int pitch: FiliTheme.sizeList + 3
+            // The glyph box of "Hl", read again when the font arrives; 0.8 of the font size when it comes back empty
+            readonly property real capHeight: { const t = (titleMetrics.font, Math.ceil(titleMetrics.tightBoundingRect("Hl").height)); return t >= titleText.font.pixelSize * 0.5 ? t : Math.ceil(titleText.font.pixelSize * 0.8); }
+            height: capHeight + pitch
+            FontMetrics { id: titleMetrics; font: titleText.font }
             Text {
+                id: titleText
+                y: Math.ceil(titleBlock.capHeight - baselineOffset)
                 width: parent.width
                 text: win.query !== "" ? Conversations.tr("Search") : win.filterTitle()
                 elide: Text.ElideRight
                 font.family: FiliTheme.font
-                font.pixelSize: FiliTheme.size
-                font.weight: FiliTheme.weightAccent
+                font.pixelSize: FiliTheme.size + 1
+                font.weight: Font.Medium
                 color: win.attending ? win.onAccent : FiliTheme.text
             }
             Text {
+                y: titleBlock.height - baselineOffset
                 width: parent.width
                 text: win.query !== "" ? win.results.length + " " + Conversations.tr("messages")
-                    : win.visibleChats.length + " " + Conversations.tr("conversations") + (win.unreadTotal > 0 ? ", " + win.unreadTotal + " " + Conversations.tr("unread") : "")
+                    : win.visibleChats.length + " " + Conversations.tr("conversations") + (win.unreadTotal > 0 ? " · " + win.unreadTotal + " " + Conversations.tr("unread") : "")
                 elide: Text.ElideRight
-                font.family: FiliTheme.font
-                font.pixelSize: FiliTheme.sizeList
+                font.family: FiliTheme.mono
+                font.pixelSize: FiliTheme.sizeSmall
                 color: win.attending ? FiliTheme.alpha(win.onAccent, 0.75) : FiliTheme.textSecondary
             }
         }
         Row {
             id: tools
-            anchors { right: search.left; rightMargin: FiliTheme.space3; verticalCenter: parent.verticalCenter }
+            anchors { right: searchInput.left; rightMargin: FiliTheme.space3; verticalCenter: parent.verticalCenter }
             spacing: FiliTheme.space1
-            // Where it matters: write to someone (Ctrl+K), and the user's status (a click opens the choices)
-            FiliIconButton { name: "compose"; accented: win.attending; ink: win.onAccent; tip: Conversations.tr("New conversation") + "  Ctrl+K"; onClicked: switchCard.show() }
+            // The user's status (a click opens the choices)
             FiliIconButton {
                 id: statusButton
+                width: 30
+                height: 30
                 accented: win.attending
                 ink: win.onAccent
                 tip: Conversations.tr("Status") + ": " + win.presenceLabel(win.presence)
@@ -574,48 +601,20 @@ ApplicationWindow {
             anchors { right: win.windowButtons ? windowButton.left : parent.right; rightMargin: win.windowButtons ? FiliTheme.space1 : FiliTheme.margin; verticalCenter: parent.verticalCenter }
             ink: win.attending ? win.onAccent : FiliTheme.text
         }
-        Rectangle {
-            id: search
+        // Search in the messages: runs a moment after typing stops, or on Enter
+        FiliTextField {
+            id: searchInput
             anchors { right: liaButton.visible ? liaButton.left : win.windowButtons ? windowButton.left : parent.right; rightMargin: liaButton.visible || win.windowButtons ? FiliTheme.space3 : FiliTheme.margin; verticalCenter: parent.verticalCenter }
-            width: 180
-            height: 26
-            radius: FiliTheme.radiusControl
-            color: win.attending ? win.tintSurface : FiliTheme.surface
-            border.width: FiliTheme.borderWidth
-            border.color: win.attending ? (searchInput.activeFocus ? win.onAccent : win.tintBorder) : searchInput.activeFocus ? FiliTheme.accentColor : FiliTheme.border
-            Text {
-                anchors { left: parent.left; leftMargin: FiliTheme.space2; verticalCenter: parent.verticalCenter }
-                visible: searchInput.text === ""
-                text: Conversations.tr("Search")
-                font.family: FiliTheme.font
-                font.pixelSize: FiliTheme.size
-                color: win.attending ? FiliTheme.alpha(win.onAccent, 0.6) : FiliTheme.muted
-            }
-            Rectangle {
-                id: searchClear
-                visible: searchInput.text !== ""
-                anchors { right: parent.right; rightMargin: 3; verticalCenter: parent.verticalCenter }
-                width: 18
-                height: 18
-                radius: 9
-                color: searchClearArea.containsMouse ? FiliTheme.surfaceHover : "transparent"
-                FiliIcon { anchors.centerIn: parent; name: "x"; size: 12; color: FiliTheme.textSecondary }
-                MouseArea { id: searchClearArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { searchInput.text = ""; win.query = ""; win.results = []; searchInput.forceActiveFocus(); } }
-            }
-            TextInput {
-                id: searchInput
-                anchors { fill: parent; leftMargin: FiliTheme.space2; rightMargin: searchClear.visible ? 24 : FiliTheme.space2 }
-                verticalAlignment: TextInput.AlignVCenter
-                clip: true
-                font.family: FiliTheme.font
-                font.pixelSize: FiliTheme.size
-                color: win.attending ? win.onAccent : FiliTheme.text
-                selectionColor: FiliTheme.surfaceActive
-                onTextChanged: searchTimer.restart()
-                Keys.onEscapePressed: { text = ""; win.query = ""; win.results = []; win.searchOpen = false; focus = false }
-                Keys.onReturnPressed: win.runSearch()
-                Keys.onEnterPressed: win.runSearch()
-            }
+            width: Math.max(160, Math.min(260, toolbar.width * 0.2))
+            search: true
+            active: win.query !== ""
+            accented: win.attending
+            ink: win.onAccent
+            placeholder: Conversations.tr("Search")
+            onTextChanged: searchTimer.restart()
+            onAccepted: win.runSearch()
+            onCleared: { win.query = ""; win.results = []; win.searchOpen = false; blurField(); }
+            onHasFocusChanged: if (!hasFocus && text === "") win.searchOpen = false
             Timer { id: searchTimer; interval: 250; onTriggered: win.runSearch() }
         }
     }
@@ -683,7 +682,7 @@ ApplicationWindow {
             font.weight: FiliTheme.weightAccent
             color: win.onAccent
         }
-        Rectangle { anchors { left: parent.left; right: parent.right; top: parent.top } height: FiliTheme.borderWidth; color: FiliTheme.border }
+        Rectangle { anchors { left: parent.left; right: parent.right; top: parent.top } height: FiliTheme.borderWidth; color: FiliTheme.divider }
         Text {
             visible: !win.attending
             anchors { left: parent.left; leftMargin: FiliTheme.margin; right: states.left; rightMargin: FiliTheme.space3; verticalCenter: parent.verticalCenter }
