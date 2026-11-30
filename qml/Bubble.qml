@@ -31,6 +31,7 @@ Rectangle {
     readonly property bool hasMedia: message.media !== null && message.media !== undefined && !message.deleted
     readonly property bool isPicture: hasMedia && (message.media.kind === "image" || message.media.kind === "sticker")
     readonly property bool isVideo: hasMedia && message.media.kind === "video"
+    readonly property bool isAudio: hasMedia && (message.media.kind === "audio" || message.media.kind === "voice")
     property string thumbPath: ""
     readonly property bool showsPicture: isPicture || (isVideo && thumbPath !== "")
     // A link in the text: YouTube gets a card (thumbnail and title), a direct video file a chip; both play in Quick Look
@@ -120,7 +121,7 @@ Rectangle {
     }
 
     // The bubble is as wide as its widest line (text measured unwrapped), up to maxWidth; everything inside follows it
-    readonly property real innerWidth: (showsPicture || card || ogShown) ? pictureWidth : b.body.indexOf("\n") >= 0 ? b.inner : Math.min(b.inner, Math.max(probe.width, probeSender.width, b.hasMedia && !b.showsPicture ? 200 : 0, foot.implicitWidth, 60) + 2)
+    readonly property real innerWidth: (showsPicture || card || ogShown) ? pictureWidth : b.body.indexOf("\n") >= 0 ? b.inner : Math.min(b.inner, Math.max(probe.width, probeSender.width, b.isAudio ? 240 : b.hasMedia && !b.showsPicture ? 200 : 0, foot.implicitWidth, 60) + 2)
     width: innerWidth + 2 * FiliTheme.space3
     // The bubble is as wide as its widest single-line text (measured, capped at the maximum); text with line breaks
     // takes the maximum
@@ -244,10 +245,25 @@ Rectangle {
             font.pixelSize: FiliTheme.sizeSmall
             color: FiliTheme.muted
         }
-        // Video, document, voice message: a chip (click downloads and opens it)
+        // Voice message, audio file: played in the bubble
+        Rectangle {
+            visible: b.isAudio
+            width: parent.width
+            height: visible ? 48 : 0
+            radius: FiliTheme.radiusControl
+            color: FiliTheme.alpha(FiliTheme.background, 0.4)
+            AudioClip {
+                id: audio
+                anchors { fill: parent; leftMargin: FiliTheme.space2; rightMargin: FiliTheme.space2 }
+                message: b.isAudio ? b.message.id : 0
+                label: b.isAudio && b.message.media.kind === "voice" ? Conversations.tr("Voice message") : b.mediaLabel
+                info: b.mediaInfo
+            }
+        }
+        // Video without a still, document: a chip (click downloads and opens it)
         Rectangle {
             id: chip
-            visible: b.hasMedia && !b.showsPicture
+            visible: b.hasMedia && !b.showsPicture && !b.isAudio
             width: parent.width
             height: visible ? 40 : 0
             radius: FiliTheme.radiusControl

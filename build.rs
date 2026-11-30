@@ -36,6 +36,8 @@ fn main() {
                 "qml/EmojiPicker.qml",
                 "qml/QuickLook.qml",
                 "qml/PlayerSource.qml",
+                "qml/AudioClip.qml",
+                "qml/AudioTime.qml",
                 "qml/Avatar.qml",
                 "qml/VideoLink.qml",
                 "qml/ContactCard.qml",

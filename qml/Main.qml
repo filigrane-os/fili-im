@@ -272,6 +272,9 @@ ApplicationWindow {
     // Where each video page was left in a bubble (ms): Quick Look continues from there; opening it stops the bubbles
     property var videoPositions: ({})
     signal stopInline()
+    // One voice message / audio file plays at a time in the bubbles: the one starting says so, the others pause
+    signal inlineAudioStarted(int id)
+    function inlineAudio(id) { inlineAudioStarted(id); }
     function quickLook(id, at) { quickLookCard.open(conversation.messages, id, at !== undefined ? at : (videoPositions[id] || 0)); }
     // React with an emoji of the full list
     property var emojiTarget: null

@@ -378,5 +378,7 @@
  "Lia was asked to look at it": "Lia a été prévenu",
  "Could not record the problem": "Impossible d'enregistrer le problème",
  "Restart Service": "Redémarrer le service",
- "Restarting the service…": "Redémarrage du service…"
+ "Restarting the service…": "Redémarrage du service…",
+ "Pause": "Pause",
+ "Cannot be played": "Lecture impossible"
 }
