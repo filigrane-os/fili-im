@@ -183,13 +183,10 @@ Rectangle {
         return Qt.formatDate(d, "dddd d MMMM" + (d.getFullYear() === now.getFullYear() ? "" : " yyyy"));
     }
 
-    Text {
-        anchors.centerIn: parent
+    FiliEmptyState {
+        anchors.fill: parent
         visible: !win.current
         text: Conversations.tr("Choose a conversation")
-        font.family: FiliTheme.font
-        font.pixelSize: FiliTheme.size
-        color: FiliTheme.muted
     }
 
     // Who it is: picture and name, a click opens the contact card
@@ -202,7 +199,7 @@ Rectangle {
         anchors { top: parent.top; left: parent.left; right: parent.right }
         height: visible ? 48 : 0
         color: FiliTheme.background
-        Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: FiliTheme.borderWidth; color: FiliTheme.border }
+        Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: FiliTheme.borderWidth; color: FiliTheme.divider }
 
         // The platforms, as tabs the height of the picture and its margins: All conversations first
         Row {
@@ -301,7 +298,7 @@ Rectangle {
         height: visible ? 40 : 0
         color: FiliTheme.backgroundDeep
         z: 6
-        Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: FiliTheme.borderWidth; color: FiliTheme.border }
+        Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: FiliTheme.borderWidth; color: FiliTheme.divider }
         FiliTextField {
             clearable: true
             id: findField

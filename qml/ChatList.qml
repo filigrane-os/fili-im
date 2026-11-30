@@ -6,7 +6,7 @@ import Fili.UI
 Rectangle {
     id: list
     color: FiliTheme.background
-    Rectangle { anchors { top: parent.top; bottom: parent.bottom; right: parent.right } width: FiliTheme.borderWidth; color: FiliTheme.border }
+    Rectangle { anchors { top: parent.top; bottom: parent.bottom; right: parent.right } width: FiliTheme.borderWidth; color: FiliTheme.divider }
 
     function dayLabel(ms) {
         const d = new Date(ms), now = new Date();
@@ -40,7 +40,7 @@ Rectangle {
             Keys.onEscapePressed: { text = ""; blurField(); }
             Keys.onReturnPressed: if (list.rows.length > 0 && list.rows[0].id) win.openChat(list.rows[0].id)
         }
-        Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: FiliTheme.borderWidth; color: FiliTheme.alpha(FiliTheme.border, 0.5) }
+        Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: FiliTheme.borderWidth; color: FiliTheme.divider }
     }
     ListView {
         id: view
@@ -63,7 +63,7 @@ Rectangle {
             }
             width: view.width
             height: 56
-            color: chat && chat.id === win.current ? FiliTheme.surfaceHover : area.containsMouse ? FiliTheme.alpha(FiliTheme.surfaceHover, 0.5) : "transparent"
+            color: chat && chat.id === win.current ? (area.containsMouse ? FiliTheme.selectionHover : FiliTheme.selection) : area.containsMouse ? FiliTheme.hoverFill : "transparent"
             Avatar {
                 id: mark
                 anchors { left: parent.left; leftMargin: FiliTheme.space3; verticalCenter: parent.verticalCenter }
@@ -86,7 +86,7 @@ Rectangle {
                 id: when
                 anchors { right: parent.right; rightMargin: FiliTheme.space3; top: parent.top; topMargin: 11 }
                 text: row.hit ? list.dayLabel(modelData.timestamp) : (modelData.last_ts > 0 ? list.dayLabel(modelData.last_ts) : "")
-                font.family: FiliTheme.font
+                font.family: FiliTheme.mono
                 font.pixelSize: FiliTheme.sizeSmall
                 color: FiliTheme.muted
             }
@@ -122,7 +122,7 @@ Rectangle {
                     id: count
                     anchors.centerIn: parent
                     text: row.hit ? "" : String(modelData.unread)
-                    font.family: FiliTheme.font
+                    font.family: FiliTheme.mono
                     font.pixelSize: FiliTheme.sizeSmall
                     font.weight: FiliTheme.weightAccent
                     color: modelData.muted ? FiliTheme.text : FiliTheme.background
@@ -139,17 +139,16 @@ Rectangle {
                     else win.openChat(row.chat.id);
                 }
             }
-            Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: FiliTheme.borderWidth; color: FiliTheme.alpha(FiliTheme.border, 0.5) }
+            Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: FiliTheme.borderWidth; color: FiliTheme.divider }
         }
     }
     function focusFilter() { filterField.focusField(); filterField.selectAll(); }
     FiliScrollBar { flick: view; anchors { top: view.top; bottom: view.bottom; right: view.right } }
-    Text {
-        anchors.centerIn: parent
+    // A narrow pane: the sentence alone, without the mark
+    FiliEmptyState {
+        anchors { left: parent.left; right: parent.right; top: filterBar.bottom; bottom: parent.bottom; margins: FiliTheme.space3 }
         visible: list.rows.length === 0
+        markWidth: 0
         text: list.searching ? Conversations.tr("No message found") : (win.accounts.length === 0 ? Conversations.tr("No account yet") : Conversations.tr("No conversation"))
-        font.family: FiliTheme.font
-        font.pixelSize: FiliTheme.size
-        color: FiliTheme.muted
     }
 }
