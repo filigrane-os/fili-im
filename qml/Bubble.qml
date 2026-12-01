@@ -440,6 +440,7 @@ Rectangle {
             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: win.quickLook(b.message.id) }
         }
         TextEdit {
+            id: bodyText
             visible: b.body !== "" && !((b.card || b.ogShown) && b.body.trim() === b.linkUrl)
             width: parent.width
             // The text sits apart from the preview above it
@@ -456,6 +457,8 @@ Rectangle {
             font.pixelSize: FiliTheme.size
             font.italic: b.message.deleted
             color: b.message.deleted ? FiliTheme.muted : FiliTheme.text
+            // Ctrl + drag: the text inside a rectangle (a table, a column of numbers)
+            FiliBlockSelect { target: bodyText }
         }
         Row {
             visible: b.message.reactions && b.message.reactions.length > 0
