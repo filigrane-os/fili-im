@@ -387,5 +387,11 @@
  "Pause": "Pause",
  "Cannot be played": "Lecture impossible",
  "Write": "Écrire",
- "Back": "Précédent"
+ "Back": "Précédent",
+ "The phone has not downloaded this file: open the message in Messages on the phone": "Le téléphone n’a pas téléchargé ce fichier : ouvrez le message dans Messages sur le téléphone",
+ "The phone could not download this file (mobile data needed for MMS)": "Le téléphone n’a pas pu télécharger ce fichier (les MMS demandent les données mobiles)",
+ "The file is too large for the phone to download": "Le fichier est trop lourd pour que le téléphone le télécharge",
+ "The phone is still downloading this file: try again in a moment": "Le téléphone télécharge encore ce fichier : réessayez dans un instant",
+ "The phone has not sent this file yet": "Le téléphone n’a pas encore envoyé ce fichier",
+ "the phone no longer has this message": "le téléphone n’a plus ce message"
 }
