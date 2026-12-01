@@ -42,8 +42,10 @@ ApplicationWindow {
     property bool searchOpen: false
     property string notice: ""
     property string operation: ""
+    // The file last saved to Downloads: its path shows in the footer, a click opens it
+    property string savedPath: ""
     readonly property bool headerShown: showHeader || searchOpen || searchInput.text !== ""
-    readonly property bool footerShown: showFooter || notice !== "" || operation !== "" || attending
+    readonly property bool footerShown: showFooter || notice !== "" || operation !== "" || savedPath !== "" || attending
     Connections {
         target: Conversations
         function onThemeChanged() {
@@ -287,19 +289,20 @@ ApplicationWindow {
     function saveMedia(m) {
         if (!m || !m.media) return;
         operation = Conversations.tr("Downloading…");
+        savedPath = "";
         rpc("media.fetch", { message: m.id, retry: true }, r => {
             operation = "";
             const dest = Conversations.saveToDownloads(r.path, m.media.name || "", m.media.mime || "");
             if (dest === "") { notice = Conversations.tr("The file could not be saved"); return; }
-            // a confirmation, not an error: in the footer's usual colour, gone after a few seconds
-            operation = Conversations.tr("Saved to Downloads: %1").arg(dest.split("/").pop());
+            // a confirmation, not an error: the path, clickable, in the footer for a while
+            savedPath = dest;
             savedTimer.restart();
         }, e => {
             operation = "";
             notice = (e && e.message) ? Conversations.tr(e.message) : Conversations.tr("The file could not be downloaded");
         });
     }
-    Timer { id: savedTimer; interval: 4000; onTriggered: if (win.operation.startsWith(Conversations.tr("Saved to Downloads: %1").split("%1")[0])) win.operation = "" }
+    Timer { id: savedTimer; interval: 20000; onTriggered: win.savedPath = "" }
     function quickLook(id, at) { quickLookCard.open(conversation.messages, id, at !== undefined ? at : (videoPositions[id] || 0)); }
     // React with an emoji of the full list
     property var emojiTarget: null
@@ -725,13 +728,27 @@ ApplicationWindow {
         Text {
             visible: !win.attending
             anchors { left: parent.left; leftMargin: FiliTheme.margin; right: states.left; rightMargin: FiliTheme.space3; verticalCenter: parent.verticalCenter }
+            id: footerText
+            readonly property bool showsSaved: win.notice === "" && win.operation === "" && win.savedPath !== ""
             text: win.notice !== "" ? win.notice : win.operation !== "" ? win.operation
+                : showsSaved ? Conversations.tr("Saved to Downloads: %1").arg(win.savedPath)
                 : win.privateReading ? Conversations.tr("Private reading: opened conversations stay unread, no read receipt") : ""
             elide: Text.ElideRight
             textFormat: Text.PlainText
             font.family: FiliTheme.font
             font.pixelSize: FiliTheme.sizeSmall
-            color: win.notice !== "" ? FiliTheme.danger : FiliTheme.textSecondary
+            color: win.notice !== "" ? FiliTheme.danger : showsSaved ? FiliTheme.accentColor : FiliTheme.textSecondary
+            font.underline: showsSaved && savedArea.containsMouse
+            // The saved file opens in its application (the footer then lets go of it)
+            MouseArea {
+                id: savedArea
+                anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
+                width: Math.min(parent.contentWidth, parent.width)
+                enabled: footerText.showsSaved
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: { Conversations.openPath(win.savedPath); win.savedPath = ""; }
+            }
         }
         Text {
             id: states
