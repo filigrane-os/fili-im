@@ -153,7 +153,7 @@ Rectangle {
         if (i >= 0) msgModel.set(at, { msg: m }); else msgModel.insert(at, { msg: m });
         if (atEnd) toLatest();
         else if (!m.from_me && i < 0) unseen++;
-        if (!m.from_me && i < 0 && win.active) win.rpc("mark_read", { chat: m.chat, receipt: "auto" });
+        if (!m.from_me && i < 0 && win.active && !win.privateReading) win.rpc("mark_read", { chat: m.chat, receipt: "auto" });
     }
     function byNative(id) { return messages.find(m => m.native_id === id) || null; }
     function focusComposer() { composer.focusInput(); }
