@@ -156,6 +156,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "openPath"]
         fn open_path(self: &Conversations, path: &QString);
+        // "Save to Downloads": copies a fetched file into the download folder, returns where (empty on failure)
+        #[qinvokable]
+        #[cxx_name = "saveToDownloads"]
+        fn save_to_downloads(self: &Conversations, path: &QString, name: &QString, mime: &QString) -> QString;
         // "Ask Lia" header button: `fili-ai here` shows the small field of Lia scoped to this application; the button
         // shows only where the assistant (`fili-ai-daemon`) is installed
         #[qinvokable]
@@ -497,6 +501,16 @@ impl qobject::Conversations {
 
     pub fn open_path(&self, path: &QString) {
         crate::window::open_and_focus(&path.to_string());
+    }
+
+    pub fn save_to_downloads(&self, path: &QString, name: &QString, mime: &QString) -> QString {
+        match crate::save::to_downloads(std::path::Path::new(&path.to_string()), &name.to_string(), &mime.to_string()) {
+            Ok(dest) => QString::from(dest.display().to_string().as_str()),
+            Err(e) => {
+                log::warn!("save to Downloads: {e}");
+                QString::default()
+            }
+        }
     }
 
     pub fn ask_lia(&self) {

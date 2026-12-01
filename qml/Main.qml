@@ -283,6 +283,23 @@ ApplicationWindow {
     // One voice message / audio file plays at a time in the bubbles: the one starting says so, the others pause
     signal inlineAudioStarted(int id)
     function inlineAudio(id) { inlineAudioStarted(id); }
+    // "Save to Downloads" of a message's file: fetched first when needed, then copied; the footer says where
+    function saveMedia(m) {
+        if (!m || !m.media) return;
+        operation = Conversations.tr("Downloading…");
+        rpc("media.fetch", { message: m.id, retry: true }, r => {
+            operation = "";
+            const dest = Conversations.saveToDownloads(r.path, m.media.name || "", m.media.mime || "");
+            if (dest === "") { notice = Conversations.tr("The file could not be saved"); return; }
+            // a confirmation, not an error: in the footer's usual colour, gone after a few seconds
+            operation = Conversations.tr("Saved to Downloads: %1").arg(dest.split("/").pop());
+            savedTimer.restart();
+        }, e => {
+            operation = "";
+            notice = (e && e.message) ? Conversations.tr(e.message) : Conversations.tr("The file could not be downloaded");
+        });
+    }
+    Timer { id: savedTimer; interval: 4000; onTriggered: if (win.operation.startsWith(Conversations.tr("Saved to Downloads: %1").split("%1")[0])) win.operation = "" }
     function quickLook(id, at) { quickLookCard.open(conversation.messages, id, at !== undefined ? at : (videoPositions[id] || 0)); }
     // React with an emoji of the full list
     property var emojiTarget: null

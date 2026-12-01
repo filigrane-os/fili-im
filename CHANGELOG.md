@@ -8,6 +8,8 @@
 - Google Messages: a picture that comes without its full-size file (an MMS) shows its thumbnail instead of an empty
   frame; pictures received before this version load on a click, and when the phone has not sent the file the footer says
   why.
+- The download button of a message saves its file in Downloads (it opened Quick Look); Open and Save to Downloads are
+  also in the message's More menu.
 - Opening a link or a file from a conversation focuses the browser (or the default handler) instead of leaving the focus in
   Conversations.
 
