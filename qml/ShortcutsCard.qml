@@ -14,6 +14,7 @@ FiliShortcutsCard {
             ["Ctrl+F", Conversations.tr("Find in the conversation (all the platforms of a person in the first view)")],
             ["Ctrl+Shift+F", Conversations.tr("Search every message (Esc clears)")],
             ["Ctrl+U", Conversations.tr("Unread conversations only")],
+            ["Ctrl+Shift+P", Conversations.tr("Private reading (no read receipts)")],
             ["F5  Ctrl+R", Conversations.tr("Refresh")],
             ["Ctrl+Shift+W", Conversations.tr("Window actions")],
             ["Ctrl+Shift+L", Conversations.tr("Debug logs")]

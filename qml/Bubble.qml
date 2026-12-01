@@ -95,7 +95,7 @@ Rectangle {
             fetching = false;
             expired = !!(e && e.code === "expired");
             // Pictures fetched on their own (expired files, offline) stay quiet; a click that fails says so
-            if (thenOpen) win.notice = (e && e.message) || Conversations.tr("The file could not be downloaded");
+            if (thenOpen) win.notice = (e && e.message) ? Conversations.tr(e.message) : Conversations.tr("The file could not be downloaded");
         });
     }
     function sizeText(n) {

@@ -328,6 +328,11 @@
  "1 week": "1 semaine",
  "Always": "Toujours",
  "Mark as Read": "Marquer comme lu",
+ "Private Reading": "Lecture discrète",
+ "Private reading: on": "Lecture discrète : activée",
+ "Private reading: off": "Lecture discrète : désactivée",
+ "Private reading: opened conversations stay unread, no read receipt": "Lecture discrète : les conversations ouvertes restent non lues, sans accusé de lecture",
+ "Private reading (no read receipts)": "Lecture discrète (sans accusé de lecture)",
  "Open conversation": "Ouvrir la conversation",
  "Shared files": "Fichiers partagés",
  "Photos and videos": "Photos et vidéos",
@@ -382,5 +387,14 @@
  "Pause": "Pause",
  "Cannot be played": "Lecture impossible",
  "Write": "Écrire",
- "Back": "Précédent"
+ "Back": "Précédent",
+ "The phone has not downloaded this file: open the message in Messages on the phone": "Le téléphone n’a pas téléchargé ce fichier : ouvrez le message dans Messages sur le téléphone",
+ "The phone could not download this file (mobile data needed for MMS)": "Le téléphone n’a pas pu télécharger ce fichier (les MMS demandent les données mobiles)",
+ "The file is too large for the phone to download": "Le fichier est trop lourd pour que le téléphone le télécharge",
+ "The phone is still downloading this file: try again in a moment": "Le téléphone télécharge encore ce fichier : réessayez dans un instant",
+ "The phone has not sent this file yet": "Le téléphone n’a pas encore envoyé ce fichier",
+ "the phone no longer has this message": "le téléphone n’a plus ce message",
+ "Save to Downloads": "Enregistrer dans Téléchargements",
+ "Saved to Downloads: %1": "Enregistré dans Téléchargements : %1",
+ "The file could not be saved": "Le fichier n’a pas pu être enregistré"
 }

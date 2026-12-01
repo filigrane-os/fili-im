@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -350,10 +351,7 @@ func (c *Connector) convert(m *gmproto.Message) (Message, bool) {
 		if mc := part.GetMediaContent(); mc != nil && msg.Media == nil {
 			kind := mediaKind(mc.GetMimeType())
 			msg.Kind = kind
-			msg.Media = &Media{
-				Kind: kind, Mime: mc.GetMimeType(), Name: mc.GetMediaName(), Size: uint64(mc.GetSize()),
-				Ref: mc.GetMediaID() + "|" + base64.RawURLEncoding.EncodeToString(mc.GetDecryptionKey()),
-			}
+			msg.Media = &Media{Kind: kind, Mime: mc.GetMimeType(), Name: mc.GetMediaName(), Size: uint64(mc.GetSize()), Ref: mediaRef(m)}
 		}
 	}
 	if len(texts) > 0 {
@@ -704,19 +702,39 @@ func (c *Connector) react(ctx context.Context, cli *libgm.Client, cmd *Command) 
 }
 
 func (c *Connector) fetchMedia(ctx context.Context, cli *libgm.Client, cmd *Command) (any, error) {
-	id, key, ok := strings.Cut(cmd.Ref, "|")
-	if !ok || id == "" || cmd.Dest == "" {
+	if cmd.Dest == "" {
 		return nil, fail("invalid", "bad media reference")
 	}
-	raw, err := base64.RawURLEncoding.DecodeString(key)
-	if err != nil || len(raw) == 0 {
-		return nil, fail("invalid", "bad media key")
+	id, key, _ := strings.Cut(cmd.Ref, "|")
+	var inline []byte
+	if id == "" {
+		// Messages stored before the thumbnail fallback of mediaRef have no reference. A click asks the phone for the
+		// message again; automatic fetches (each bubble shown) do not.
+		if !cmd.Retry {
+			return nil, fail("expired", "the file is not on the server yet")
+		}
+		ref, data, err := c.refreshMedia(ctx, cli, cmd.Chat, cmd.Message)
+		if err != nil {
+			return nil, err
+		}
+		id, key, _ = strings.Cut(ref, "|")
+		inline = data
 	}
-	body, err := cli.DownloadMedia(id, raw)
-	if err != nil {
-		return nil, fail("failed", "download failed: %v", err)
+	var body io.Reader
+	if id != "" {
+		raw, err := base64.RawURLEncoding.DecodeString(key)
+		if err != nil || len(raw) == 0 {
+			return nil, fail("invalid", "bad media key")
+		}
+		rc, err := cli.DownloadMedia(id, raw)
+		if err != nil {
+			return nil, fail("failed", "download failed: %v", err)
+		}
+		defer rc.Close()
+		body = rc
+	} else {
+		body = bytes.NewReader(inline)
 	}
-	defer body.Close()
 	tmp := cmd.Dest + ".part"
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
@@ -732,6 +750,85 @@ func (c *Connector) fetchMedia(ctx context.Context, cli *libgm.Client, cmd *Comm
 		return nil, fail("failed", "cannot write the file")
 	}
 	return map[string]any{"path": cmd.Dest}, nil
+}
+
+// refreshMedia reads the recent messages of a conversation again and returns the file of one of them: its reference, or
+// the small picture the phone sent inline when it has no reference at all. When there is neither, the error says why.
+func (c *Connector) refreshMedia(ctx context.Context, cli *libgm.Client, chat, message string) (string, []byte, error) {
+	if chat == "" || message == "" {
+		return "", nil, fail("invalid", "bad media reference")
+	}
+	var cursor *gmproto.Cursor
+	for page := 0; page < 4; page++ {
+		resp, err := cli.FetchMessages(ctx, chat, 50, cursor)
+		if err != nil {
+			return "", nil, fail("failed", "could not ask the phone for the message: %v", err)
+		}
+		for _, m := range resp.GetMessages() {
+			// A listed message may carry its id only in anotherMessageID
+			if m.GetMessageID() != message && m.GetAnotherMessageID().GetMessageID() != message {
+				continue
+			}
+			if ref := mediaRef(m); ref != "" {
+				return ref, nil, nil
+			}
+			if data := inlineMedia(m); len(data) > 0 {
+				return "", data, nil
+			}
+			return "", nil, fail("not_downloaded", "%s", pendingMediaReason(m.GetMessageStatus().GetStatus()))
+		}
+		cursor = resp.GetCursor()
+		if cursor == nil || len(resp.GetMessages()) == 0 {
+			break
+		}
+	}
+	return "", nil, fail("not_found", "the phone no longer has this message")
+}
+
+// mediaRef is the reference of the file of a message ("media id|key"). Some pictures come without the full-size file,
+// only a thumbnail of it on the server (as mautrix-gmessages does, it then stands in for the file); empty when the
+// phone has sent neither yet.
+func mediaRef(m *gmproto.Message) string {
+	for _, part := range m.GetMessageInfo() {
+		mc := part.GetMediaContent()
+		if mc == nil {
+			continue
+		}
+		if mc.GetMediaID() != "" {
+			return mc.GetMediaID() + "|" + base64.RawURLEncoding.EncodeToString(mc.GetDecryptionKey())
+		}
+		if mc.GetThumbnailMediaID() != "" {
+			return mc.GetThumbnailMediaID() + "|" + base64.RawURLEncoding.EncodeToString(mc.GetThumbnailDecryptionKey())
+		}
+	}
+	return ""
+}
+
+// inlineMedia is the small picture some messages carry in themselves, the last resort when there is no reference.
+func inlineMedia(m *gmproto.Message) []byte {
+	for _, part := range m.GetMessageInfo() {
+		if mc := part.GetMediaContent(); mc != nil && len(mc.GetMediaData()) > 0 {
+			return mc.GetMediaData()
+		}
+	}
+	return nil
+}
+
+// pendingMediaReason says why the file of an incoming MMS is not available yet.
+func pendingMediaReason(s gmproto.MessageStatusType) string {
+	switch s {
+	case gmproto.MessageStatusType_INCOMING_YET_TO_MANUAL_DOWNLOAD, gmproto.MessageStatusType_INCOMING_DOWNLOAD_CANCELED:
+		return "The phone has not downloaded this file: open the message in Messages on the phone"
+	case gmproto.MessageStatusType_INCOMING_DOWNLOAD_FAILED, gmproto.MessageStatusType_INCOMING_DOWNLOAD_FAILED_SIM_HAS_NO_DATA:
+		return "The phone could not download this file (mobile data needed for MMS)"
+	case gmproto.MessageStatusType_INCOMING_DOWNLOAD_FAILED_TOO_LARGE:
+		return "The file is too large for the phone to download"
+	case gmproto.MessageStatusType_INCOMING_AUTO_DOWNLOADING, gmproto.MessageStatusType_INCOMING_MANUAL_DOWNLOADING,
+		gmproto.MessageStatusType_INCOMING_RETRYING_AUTO_DOWNLOAD, gmproto.MessageStatusType_INCOMING_RETRYING_MANUAL_DOWNLOAD,
+		gmproto.MessageStatusType_INCOMING_AWAITING_AUTO_DOWNLOAD:
+		return "The phone is still downloading this file: try again in a moment"
+	}
+	return "The phone has not sent this file yet"
 }
 
 // stopPairing ends a pairing in progress (a new one starts, or the user cancelled): nothing is kept.

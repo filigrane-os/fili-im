@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.0 - 2026-12-01
+
+- Private reading (Ctrl+Shift+P, the eye in the header, the menu of the bar): opening a conversation neither sends a read
+  receipt nor marks it read, so it stays unread until "Mark as Read"; the footer says it is on, and it is kept across
+  launches.
+- Google Messages: a picture that comes without its full-size file (an MMS) shows its thumbnail instead of an empty
+  frame; pictures received before this version load on a click, and when the phone has not sent the file the footer says
+  why.
+- The download button of a message saves its file in Downloads (it opened Quick Look) and the footer shows its path, a
+  click opens it; Open and Save to Downloads are also in the message's More menu.
+- Opening a link or a file from a conversation focuses the browser (or the default handler) instead of leaving the focus in
+  Conversations.
+
 ## 0.5.1 - 2026-11-29
 
 - A received video plays in place in its bubble; its button or Space continues it in Quick Look.

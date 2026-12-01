@@ -14,6 +14,14 @@ ApplicationWindow {
         windowButtons = !windowButtons;
         Conversations.uiSet("window_buttons", windowButtons ? "1" : "0");
     }
+    // Private reading (Ctrl+Shift+P, the eye in the header): opening a conversation neither tells the sender "read" nor
+    // marks it read here, so it stays unread until "Mark as Read" (which then sends the receipt as usual). Remembered
+    // between launches, since forgetting it is on would silently stop every receipt.
+    property bool privateReading: Conversations.uiGet("private_reading") === "1"
+    function togglePrivateReading() {
+        privateReading = !privateReading;
+        Conversations.uiSet("private_reading", privateReading ? "1" : "0");
+    }
     // Header and footer follow Settings > Appearance live; search shows the header, a notice shows the footer
     property bool showHeader: Conversations.header()
     property bool showFooter: Conversations.footer()
@@ -34,8 +42,10 @@ ApplicationWindow {
     property bool searchOpen: false
     property string notice: ""
     property string operation: ""
+    // The file last saved to Downloads: its path shows in the footer, a click opens it
+    property string savedPath: ""
     readonly property bool headerShown: showHeader || searchOpen || searchInput.text !== ""
-    readonly property bool footerShown: showFooter || notice !== "" || operation !== "" || attending
+    readonly property bool footerShown: showFooter || notice !== "" || operation !== "" || savedPath !== "" || attending
     Connections {
         target: Conversations
         function onThemeChanged() {
@@ -275,6 +285,24 @@ ApplicationWindow {
     // One voice message / audio file plays at a time in the bubbles: the one starting says so, the others pause
     signal inlineAudioStarted(int id)
     function inlineAudio(id) { inlineAudioStarted(id); }
+    // "Save to Downloads" of a message's file: fetched first when needed, then copied; the footer says where
+    function saveMedia(m) {
+        if (!m || !m.media) return;
+        operation = Conversations.tr("Downloading…");
+        savedPath = "";
+        rpc("media.fetch", { message: m.id, retry: true }, r => {
+            operation = "";
+            const dest = Conversations.saveToDownloads(r.path, m.media.name || "", m.media.mime || "");
+            if (dest === "") { notice = Conversations.tr("The file could not be saved"); return; }
+            // a confirmation, not an error: the path, clickable, in the footer for a while
+            savedPath = dest;
+            savedTimer.restart();
+        }, e => {
+            operation = "";
+            notice = (e && e.message) ? Conversations.tr(e.message) : Conversations.tr("The file could not be downloaded");
+        });
+    }
+    Timer { id: savedTimer; interval: 20000; onTriggered: win.savedPath = "" }
     function quickLook(id, at) { quickLookCard.open(conversation.messages, id, at !== undefined ? at : (videoPositions[id] || 0)); }
     // React with an emoji of the full list
     property var emojiTarget: null
@@ -368,7 +396,7 @@ ApplicationWindow {
         targetPick = 0;
         replyTo = null;
         conversation.load();
-        groupIds(id).forEach(x => { const c = chatById(x); if (c && c.unread > 0) rpc("mark_read", { chat: x, receipt: "auto" }, null, null); });
+        if (!privateReading) groupIds(id).forEach(x => { const c = chatById(x); if (c && c.unread > 0) rpc("mark_read", { chat: x, receipt: "auto" }, null, null); });
     }
     // History of the conversations shown, like the back / forward of a browser: opening one drops what was ahead of the
     // place in the history; walk() goes through it without writing to it
@@ -458,6 +486,7 @@ ApplicationWindow {
             else if (name === "close-tab") win.closeTab(win.current);
             else if (name === "next-conversation") win.cycleChat(1);
             else if (name === "previous-conversation") win.cycleChat(-1);
+            else if (name === "private-reading") win.togglePrivateReading();
             else if (name === "mark-read") { if (win.current) win.rpc("mark_read", { chat: win.current, receipt: true }); }
             else if (name === "refresh") win.reload();
             else if (name === "reply") conversation.replyToLast();
@@ -491,6 +520,7 @@ ApplicationWindow {
     Shortcut { sequences: ["Ctrl+Shift+L"]; onActivated: debug.open = !debug.open }
     Shortcut { sequences: ["F5", "Ctrl+R"]; onActivated: win.reload() }
     Shortcut { sequences: ["Ctrl+L"]; onActivated: conversation.focusComposer() }
+    Shortcut { sequences: ["Ctrl+Shift+P"]; onActivated: win.togglePrivateReading() }
 
     // ---- Header ------------------------------------------------------------------------------------------------
     Rectangle {
@@ -562,6 +592,18 @@ ApplicationWindow {
             id: tools
             anchors { right: searchInput.left; rightMargin: FiliTheme.space3; verticalCenter: parent.verticalCenter }
             spacing: FiliTheme.space1
+            // Private reading: on, conversations open without "read" receipts
+            FiliIconButton {
+                width: 30
+                height: 30
+                name: win.privateReading ? "eye-off" : "eye"
+                toggled: win.privateReading
+                accented: win.attending
+                ink: win.onAccent
+                tip: win.privateReading ? Conversations.tr("Private reading: on") : Conversations.tr("Private reading: off")
+                hint: "Ctrl+Shift+P"
+                onClicked: win.togglePrivateReading()
+            }
             // The user's status (a click opens the choices)
             FiliIconButton {
                 id: statusButton
@@ -686,12 +728,27 @@ ApplicationWindow {
         Text {
             visible: !win.attending
             anchors { left: parent.left; leftMargin: FiliTheme.margin; right: states.left; rightMargin: FiliTheme.space3; verticalCenter: parent.verticalCenter }
-            text: win.notice !== "" ? win.notice : win.operation
+            id: footerText
+            readonly property bool showsSaved: win.notice === "" && win.operation === "" && win.savedPath !== ""
+            text: win.notice !== "" ? win.notice : win.operation !== "" ? win.operation
+                : showsSaved ? Conversations.tr("Saved to Downloads: %1").arg(win.savedPath)
+                : win.privateReading ? Conversations.tr("Private reading: opened conversations stay unread, no read receipt") : ""
             elide: Text.ElideRight
             textFormat: Text.PlainText
             font.family: FiliTheme.font
             font.pixelSize: FiliTheme.sizeSmall
-            color: win.notice !== "" ? FiliTheme.danger : FiliTheme.textSecondary
+            color: win.notice !== "" ? FiliTheme.danger : showsSaved ? FiliTheme.accentColor : FiliTheme.textSecondary
+            font.underline: showsSaved && savedArea.containsMouse
+            // The saved file opens in its application (the footer then lets go of it)
+            MouseArea {
+                id: savedArea
+                anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
+                width: Math.min(parent.contentWidth, parent.width)
+                enabled: footerText.showsSaved
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: { Conversations.openPath(win.savedPath); win.savedPath = ""; }
+            }
         }
         Text {
             id: states

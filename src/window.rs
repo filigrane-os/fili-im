@@ -123,9 +123,155 @@ fn state_of(window: &str, output: &str) -> Vec<&'static str> {
     on
 }
 
+// Opening a link hands it to the default application of its kind (the browser for a web link). A browser that is
+// already running only opens a tab in its window, and Wayland does not let it take the focus, so the user would stay
+// in Conversations. Once xdg-open has handed the link over, the handler's window is focused through niri: the most
+// recently used one at once, or a new one as soon as it maps (a few seconds at most).
+pub fn open_and_focus(target: &str) {
+    let Ok(mut child) =
+        Command::new("xdg-open").arg(target).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
+    else {
+        return;
+    };
+    let names = if available() { handler_app_ids(target) } else { Vec::new() };
+    std::thread::spawn(move || {
+        let _ = child.wait();
+        if names.is_empty() {
+            return;
+        }
+        for _ in 0..50 {
+            if let Some((id, focused)) = handler_window(&names) {
+                if !focused {
+                    let _ = Command::new("niri")
+                        .args(["msg", "action", "focus-window", "--id", &id.to_string()])
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .status();
+                }
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    });
+}
+
+// The window of the handler the user used last (by niri's focus time), and whether it already has the focus
+fn handler_window(names: &[String]) -> Option<(u64, bool)> {
+    let out = Command::new("niri").args(["msg", "-j", "windows"]).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    let list: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
+    pick_window(&list, names)
+}
+
+fn pick_window(list: &serde_json::Value, names: &[String]) -> Option<(u64, bool)> {
+    let stamp = |w: &serde_json::Value| {
+        let t = &w["focus_timestamp"];
+        (t["secs"].as_u64().unwrap_or(0), t["nanos"].as_u64().unwrap_or(0))
+    };
+    list.as_array()?
+        .iter()
+        .filter(|w| w["app_id"].as_str().is_some_and(|a| names.contains(&a.to_lowercase())))
+        .max_by_key(|w| stamp(w))
+        .and_then(|w| Some((w["id"].as_u64()?, w["is_focused"].as_bool().unwrap_or(false))))
+}
+
+// The app-ids the default handler of a link or file may use: the name of its desktop entry and its StartupWMClass
+fn handler_app_ids(target: &str) -> Vec<String> {
+    let query = |args: &[&str]| {
+        Command::new("xdg-mime")
+            .args(args)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    let kind = match target.strip_prefix("file://") {
+        Some(path) => query(&["query", "filetype", &percent_decode(path)]),
+        None if target.starts_with('/') => query(&["query", "filetype", target]),
+        None => target.split_once(':').map(|(scheme, _)| format!("x-scheme-handler/{scheme}")),
+    };
+    let Some(desktop) = kind.and_then(|k| query(&["query", "default", &k])) else { return Vec::new() };
+    let desktop = desktop.lines().next().unwrap_or_default().to_string();
+    let mut names = vec![desktop.trim_end_matches(".desktop").to_lowercase()];
+    if let Some(class) = desktop_file(&desktop).and_then(|text| startup_wm_class(&text)) {
+        names.push(class.to_lowercase());
+    }
+    names.dedup();
+    names
+}
+
+fn desktop_file(id: &str) -> Option<String> {
+    let home = std::env::var_os("XDG_DATA_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".local/share")));
+    let dirs = std::env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".into());
+    home.into_iter()
+        .chain(dirs.split(':').filter(|d| !d.is_empty()).map(std::path::PathBuf::from))
+        .find_map(|d| std::fs::read_to_string(d.join("applications").join(id)).ok())
+}
+
+fn startup_wm_class(text: &str) -> Option<String> {
+    let mut main = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            main = line == "[Desktop Entry]";
+        } else if main && let Some(v) = line.strip_prefix("StartupWMClass=") {
+            return Some(v.trim().to_string()).filter(|v| !v.is_empty());
+        }
+    }
+    None
+}
+
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = |b: u8| (b as char).to_digit(16);
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(h), Some(l)) = (hex(bytes[i + 1]), hex(bytes[i + 2]))
+        {
+            let b = (h * 16 + l) as u8;
+            out.push(b);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_last_used_handler_window_is_picked() {
+        let list: serde_json::Value = serde_json::from_str(
+            r#"[
+            {"id":1,"app_id":"google-chrome","is_focused":false,"focus_timestamp":{"secs":10,"nanos":0}},
+            {"id":2,"app_id":"fili-im","is_focused":true,"focus_timestamp":{"secs":30,"nanos":0}},
+            {"id":3,"app_id":"Google-chrome","is_focused":false,"focus_timestamp":{"secs":20,"nanos":5}}
+        ]"#,
+        )
+        .unwrap();
+        assert_eq!(pick_window(&list, &["google-chrome".into()]), Some((3, false)));
+        assert_eq!(pick_window(&list, &["firefox".into()]), None);
+    }
+
+    #[test]
+    fn desktop_entry_class_and_paths() {
+        let text = "[Desktop Entry]\nName=Chrome\nStartupWMClass=google-chrome\n[Desktop Action new]\nStartupWMClass=other\n";
+        assert_eq!(startup_wm_class(text).as_deref(), Some("google-chrome"));
+        assert_eq!(startup_wm_class("[Desktop Entry]\nName=x\n"), None);
+        assert_eq!(percent_decode("/tmp/a%20b%C3%A9.pdf"), "/tmp/a bé.pdf");
+        assert_eq!(percent_decode("/tmp/100%"), "/tmp/100%");
+    }
 
     #[test]
     fn state_of_a_window() {

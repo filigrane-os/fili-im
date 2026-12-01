@@ -119,6 +119,11 @@
           "exec": "fili-im ctl --pid %pid action mark-read"
         },
         {
+          "label": "Private Reading",
+          "keys": "Ctrl+Shift+P",
+          "exec": "fili-im ctl --pid %pid action private-reading"
+        },
+        {
           "label": "Contact Info…",
           "exec": "fili-im ctl --pid %pid action contact-info"
         },

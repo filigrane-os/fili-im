@@ -82,6 +82,11 @@
       "label": "Mark as Read"
     },
     {
+      "name": "private-reading",
+      "label": "Private Reading",
+      "keys": "Ctrl+Shift+P"
+    },
+    {
       "name": "refresh",
       "label": "Refresh",
       "keys": "F5"

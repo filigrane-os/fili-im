@@ -153,7 +153,7 @@ Rectangle {
         if (i >= 0) msgModel.set(at, { msg: m }); else msgModel.insert(at, { msg: m });
         if (atEnd) toLatest();
         else if (!m.from_me && i < 0) unseen++;
-        if (!m.from_me && i < 0 && win.active) win.rpc("mark_read", { chat: m.chat, receipt: "auto" });
+        if (!m.from_me && i < 0 && win.active && !win.privateReading) win.rpc("mark_read", { chat: m.chat, receipt: "auto" });
     }
     function byNative(id) { return messages.find(m => m.native_id === id) || null; }
     function focusComposer() { composer.focusInput(); }
@@ -449,8 +449,8 @@ Rectangle {
                     FiliIconButton {
                         visible: tools.m.media !== null && tools.m.media !== undefined
                         name: "download"
-                        tip: Conversations.tr("Open")
-                        onClicked: win.quickLook(tools.m.id)
+                        tip: Conversations.tr("Save to Downloads")
+                        onClicked: win.saveMedia(tools.m)
                     }
                     FiliIconButton {
                         name: "more"
@@ -525,6 +525,8 @@ Rectangle {
             quickEmojis.forEach(e => entries.push({ id: "react:" + e, label: e }));
             entries.push({ id: "react-more", label: Conversations.tr("More emoji…") });
         } else {
+            if (m.media && !m.deleted) entries.push({ id: "open", label: Conversations.tr("Open"), hint: "Space" });
+            if (m.media && !m.deleted) entries.push({ id: "save", label: Conversations.tr("Save to Downloads") });
             if (m.text.plain !== "") entries.push({ id: "copy", label: Conversations.tr("Copy") });
             if (m.from_me && capsFor(m).edit && !m.deleted && m.kind === "text" && m.native_id) entries.push({ id: "edit", label: Conversations.tr("Edit…") });
             entries.push({ id: "delete-local", label: Conversations.tr("Delete for Me"), danger: true });
@@ -543,6 +545,8 @@ Rectangle {
             const m = message;
             if (id.startsWith("target:")) { win.targetPick = parseInt(id.slice(7)); composer.focusInput(); return; }
             if (id === "react-more") win.pickEmoji(m);
+            else if (id === "open") win.quickLook(m.id);
+            else if (id === "save") win.saveMedia(m);
             else if (id === "copy") Conversations.copyText(m.text.plain);
             else if (id === "edit") composer.startEdit(m);
             else if (id === "delete-local") win.rpc("delete", { message: m.id, local: true }, () => { view.messages = view.messages.filter(x => x.id !== m.id); });
