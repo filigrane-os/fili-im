@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0 - 2026-12-01
+
+- Private reading (Ctrl+Shift+P, the eye in the header, the menu of the bar): opening a conversation neither sends a read
+  receipt nor marks it read, so it stays unread until "Mark as Read"; the footer says it is on, and it is kept across
+  launches.
+- Opening a link or a file from a conversation focuses the browser (or the default handler) instead of leaving the focus in
+  Conversations.
+
 ## 0.5.1 - 2026-11-29
 
 - A received video plays in place in its bubble; its button or Space continues it in Quick Look.
