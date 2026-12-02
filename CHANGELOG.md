@@ -12,6 +12,8 @@
   click opens it; Open and Save to Downloads are also in the message's More menu.
 - Opening a link or a file from a conversation focuses the browser (or the default handler) instead of leaving the focus in
   Conversations.
+- fili-ui kit v0.9.1 and the night ink look of Facteur: header, sidebar under small-capital headings, list on the neutral selection, empty states with the Filigrane mark.
+- Voice messages and audio files play in their bubble.
 
 ## 0.5.1 - 2026-11-29
 
