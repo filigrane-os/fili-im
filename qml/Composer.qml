@@ -115,8 +115,11 @@ Rectangle {
         color: "transparent"
         Text {
             anchors { left: parent.left; leftMargin: FiliTheme.margin; right: dismiss.left; rightMargin: FiliTheme.space2; verticalCenter: parent.verticalCenter }
-            text: c.editing ? Conversations.tr("Editing message") : (win.replyTo ? Conversations.tr("Replying to") + " " + (win.replyTo.from_me ? Conversations.tr("yourself") : (win.replyTo.sender_name || "")) + ": " + win.replyTo.text.plain : "")
+            text: c.editing ? Conversations.tr("Editing message") : (win.replyTo ? Conversations.tr("Replying to") + " " + (win.replyTo.from_me ? Conversations.tr("yourself") : (win.replyTo.sender_name || "")) + ": " + (win.replyTo.text.plain || "").replace(/\s+/g, " ") : "")
             elide: Text.ElideRight
+            maximumLineCount: 1
+            wrapMode: Text.NoWrap
+            clip: true
             textFormat: Text.PlainText
             font.family: FiliTheme.font
             font.pixelSize: FiliTheme.sizeSmall

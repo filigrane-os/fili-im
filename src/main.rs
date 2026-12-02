@@ -82,6 +82,10 @@ enum Cmd {
         #[arg(long, default_value_t = 30)]
         limit: i64,
     },
+    /// The people of every account, for the address book of Filigrane (JSON rows of the contacts contract)
+    Contacts,
+    /// The profile picture of a conversation: fetched through its account when it is not kept yet, prints the path of the file
+    Avatar { chat: i64 },
     /// Show the window, on a conversation if given (starts it when it is not open)
     Open { chat: Option<i64> },
     /// Print the daemon's events as they come (JSON lines)
@@ -197,10 +201,33 @@ fn run(cli: Cli) -> Result<()> {
         fili_im::ctl::show_window(&chat.map(|c| vec![format!("open-chat:{c}")]).unwrap_or_default());
         return Ok(());
     }
+    if let Some(Cmd::Contacts) = cli.command {
+        // Read from the database itself: the address book of Filigrane asks whether the daemon runs or not
+        let path = fili_im::paths::database();
+        let rows = if path.exists() { fili_im::store::Store::open_readonly(&path)?.book(10_000)? } else { Vec::new() };
+        let rows = Value::Array(rows);
+        print(cli.json, &rows, |r| {
+            r.as_array()
+                .into_iter()
+                .flatten()
+                .map(|c| {
+                    let phones: Vec<_> = c["phones"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+                    format!(
+                        "{}  {}  [{}]",
+                        c["name"].as_str().unwrap_or(""),
+                        phones.join(", "),
+                        c["account"].as_str().unwrap_or("")
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        });
+        return Ok(());
+    }
     let mut client = Client::connect()?;
     let j = cli.json;
     match cli.command.unwrap_or(Cmd::Status) {
-        Cmd::Daemon | Cmd::Open { .. } => unreachable!(),
+        Cmd::Daemon | Cmd::Open { .. } | Cmd::Contacts => unreachable!(),
         Cmd::Status => {
             let status = client.call("status", json!({}))?;
             print(j, &status, |s| {
@@ -269,6 +296,10 @@ fn run(cli: Cli) -> Result<()> {
                     .collect::<Vec<_>>()
                     .join("\n")
             });
+        }
+        Cmd::Avatar { chat } => {
+            let picture = client.call("avatar.fetch", json!({"chat": chat}))?;
+            print(j, &picture, |p| p["path"].as_str().unwrap_or("").to_string());
         }
         Cmd::Messages { chat, limit } => {
             let messages = client.call("messages.list", json!({"chat": chat, "limit": limit}))?;

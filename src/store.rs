@@ -147,6 +147,18 @@ impl Store {
         Store::init(conn)
     }
 
+    /// The database as it is, for reading only (no schema change, no lock held): what a command may read while the daemon
+    /// writes, or while it is not running.
+    pub fn open_readonly(path: &Path) -> Result<Store> {
+        let conn = Connection::open_with_flags(
+            path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .with_context(|| format!("cannot open {}", path.display()))?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        Ok(Store { conn })
+    }
+
     pub fn open_in_memory() -> Result<Store> {
         Store::init(Connection::open_in_memory()?)
     }
@@ -350,6 +362,44 @@ impl Store {
             rusqlite::named_params! {":account": account, ":unread": unread_only, ":limit": limit, ":now": now_ms()},
             |r| self.chat_view(r),
         )?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The people of every account, for the address book of Filigrane (docs/api.md of the distribution, "Contacts"): one
+    /// row per contact that has a name or a phone, `open` showing its direct conversation when there is one, `seen` the
+    /// time of its last message (seconds). At most `limit` rows, the most recent conversations first.
+    pub fn book(&self, limit: i64) -> Result<Vec<Value>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT ct.account, ct.native_id, ct.name, ct.phone, a.platform, a.name, c.id, c.last_ts
+             FROM contacts ct JOIN accounts a ON a.key = ct.account
+             LEFT JOIN chats c ON c.account = ct.account AND c.native_id = ct.native_id
+             WHERE ct.name IS NOT NULL OR ct.phone IS NOT NULL
+             ORDER BY COALESCE(c.last_ts, 0) DESC, ct.id LIMIT ?1",
+        )?;
+        let rows = stmt.query_map([limit], |r| {
+            let (account, native, name, phone): (String, String, Option<String>, Option<String>) =
+                (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?);
+            let (platform, account_name, chat, last): (String, String, Option<i64>, Option<i64>) =
+                (r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?);
+            let row_account = account.clone();
+            let mut row = json!({"v": 1, "id": format!("{account}:{native}"), "name": name.unwrap_or_default(),
+                "emails": [], "phones": phone.into_iter().collect::<Vec<_>>(), "source": platform,
+                "account": if account_name.is_empty() { account } else { account_name }});
+            if let Some(chat) = chat {
+                row["open"] = json!(format!("fili-im open {chat}"));
+                // The profile picture the window already cached (never fetched here)
+                let photo = crate::paths::data_dir().join("avatars").join(&row_account).join(format!("{chat}.jpg"));
+                if photo.is_file() {
+                    row["photo"] = json!(photo.display().to_string());
+                } else {
+                    row["photo_cmd"] = json!(format!("fili-im avatar {chat}"));
+                }
+            }
+            if let Some(last) = last.filter(|t| *t > 0) {
+                row["seen"] = json!(last / 1000);
+            }
+            Ok(row)
+        })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -878,6 +928,20 @@ mod tests {
             media: None,
             client_id: None,
         }
+    }
+
+    #[test]
+    fn the_book_follows_the_contacts_contract() {
+        let (store, key) = store_with_account();
+        let contact = Contact { id: "p".into(), name: Some("Sam".into()), phone: Some("+33612345678".into()), name_weak: false };
+        store.upsert_contact(&key, &contact).unwrap();
+        store.upsert_contact(&key, &Contact { id: "q".into(), name: None, phone: None, name_weak: false }).unwrap();
+        let book = store.book(10).unwrap();
+        assert_eq!(book.len(), 1, "a contact without name nor phone is no one");
+        assert_eq!(book[0]["id"], format!("{key}:p"));
+        assert_eq!(book[0]["phones"], json!(["+33612345678"]));
+        assert_eq!(book[0]["v"], 1);
+        assert!(book[0].get("open").is_none(), "no conversation, nothing to open");
     }
 
     #[test]

@@ -1,0 +1,4 @@
+# The people Conversations knows, for the address book of Filigrane (docs/api.md of the distribution, "Contacts").
+name = "Conversations"
+command = "fili-im contacts --json"
+icon = "chat"
