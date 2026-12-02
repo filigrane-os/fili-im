@@ -127,6 +127,8 @@ impl Daemon {
             }
         }
         self.refresh_alerts();
+        // The numbers that only are numbers get their name from the address book of Filigrane, when there is one
+        tokio::spawn(fill_names(self.clone()));
         let server = tokio::spawn(control::accept(self.clone(), listener));
         let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
         tokio::select! {
@@ -567,5 +569,23 @@ async fn dispatch(daemon: &Arc<Daemon>, conn: &Arc<Connector>, out: Outgoing) ->
             daemon.message_changed(out.id);
             true
         }
+    }
+}
+
+/// Names for the contacts that are only a number, from the address book of Filigrane (Rolodex): at start, then every ten
+/// minutes (one short read of its list); the window is told when some got one
+async fn fill_names(daemon: Arc<Daemon>) {
+    // The accounts first connect and send their contacts: let them
+    tokio::time::sleep(Duration::from_secs(20)).await;
+    loop {
+        let names = tokio::task::spawn_blocking(crate::rolodex::names).await.unwrap_or_default();
+        if !names.is_empty() {
+            let filled = daemon.store.lock().unwrap().fill_names(&names).unwrap_or(0);
+            if filled > 0 {
+                log::info!("{filled} contacts named by the address book");
+                daemon.broadcast(json!({"event": "contacts", "account": ""}));
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(600)).await;
     }
 }
