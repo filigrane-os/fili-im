@@ -192,6 +192,19 @@
           "sep": true
         },
         {
+          "label": "As Bubbles",
+          "keys": "Ctrl+1",
+          "exec": "fili-im ctl --pid %pid action view-bubbles"
+        },
+        {
+          "label": "As Text",
+          "keys": "Ctrl+2",
+          "exec": "fili-im ctl --pid %pid action view-text"
+        },
+        {
+          "sep": true
+        },
+        {
           "label": "Debug Logs",
           "keys": "Ctrl+Shift+L",
           "exec": "fili-im ctl --pid %pid action debug"
