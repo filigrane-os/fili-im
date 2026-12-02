@@ -26,6 +26,7 @@ pub const ACTIONS: &[&str] = &[
     "shortcuts",
     "mark-read",
     "private-reading",
+    "toggle-sidebar",
     "refresh",
     "add-account",
     "pair",

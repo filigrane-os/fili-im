@@ -87,6 +87,11 @@
       "keys": "Ctrl+Shift+P"
     },
     {
+      "name": "toggle-sidebar",
+      "label": "Fold Sidebar to Icons",
+      "keys": "Ctrl+B"
+    },
+    {
       "name": "refresh",
       "label": "Refresh",
       "keys": "F5"

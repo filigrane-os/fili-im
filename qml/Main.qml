@@ -454,6 +454,9 @@ ApplicationWindow {
 
     Component.onCompleted: reload()
 
+    // The sidebar folds to a rail of icons below 900 px, or when the user chooses (kept between launches)
+    FiliSidebarState { id: sideState; windowWidth: win.width }
+
     // ---- Menu of the fili-bar (fili-im ctl action NAME) -----------------------------------------------------
     Connections {
         target: Conversations
@@ -468,6 +471,7 @@ ApplicationWindow {
             else if (name === "about") aboutCard.show();
             else if (name === "close") Qt.quit();
             else if (name === "window-actions") windowPanel.visible ? windowPanel.close() : windowPanel.open();
+            else if (name === "toggle-sidebar") sideState.toggle();
             else if (name === "toggle-header") win.showHeader = !win.showHeader;
             else if (name === "toggle-footer") win.showFooter = !win.showFooter;
             else if (name === "attention") win.attend("");
@@ -506,6 +510,8 @@ ApplicationWindow {
         }
     }
     Shortcut { sequences: ["Ctrl+Q", "Ctrl+W"]; onActivated: win.tabs.length > 0 && win.current ? win.closeTab(win.current) : Qt.quit() }
+    // Ctrl+B outside text fields (the composer keeps it for itself)
+    Shortcut { sequences: ["Ctrl+B"]; enabled: !(win.activeFocusItem && win.activeFocusItem.cursorPosition !== undefined); onActivated: sideState.toggle() }
     Shortcut { sequences: ["Ctrl+Tab"]; onActivated: win.cycleTab(1) }
     Shortcut { sequences: ["Ctrl+Shift+Tab"]; onActivated: win.cycleTab(-1) }
     Shortcut { sequences: ["Alt+Left"]; onActivated: win.walk(-1) }
@@ -541,6 +547,12 @@ ApplicationWindow {
             x: FiliTheme.margin - FiliTheme.space1
             anchors.verticalCenter: parent.verticalCenter
             spacing: FiliTheme.space3
+            FiliSidebarToggle {
+                anchors.verticalCenter: parent.verticalCenter
+                side: sideState
+                accented: win.attending
+                ink: win.onAccent
+            }
             FiliNavCapsule {
                 anchors.verticalCenter: parent.verticalCenter
                 accented: win.attending
@@ -668,9 +680,8 @@ ApplicationWindow {
     // ---- Body --------------------------------------------------------------------------------------------------
     Sidebar {
         id: sidebar
-        visible: win.width >= 760
+        folded: sideState.folded
         anchors { top: toolbar.bottom; bottom: debug.top; left: parent.left }
-        width: visible ? FiliTheme.sidebarWidth : 0
     }
     ChatList {
         id: chatList
