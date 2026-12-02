@@ -59,9 +59,16 @@ enum Cmd {
         #[arg(long, default_value_t = 30)]
         limit: i64,
     },
-    /// Send a text message. TARGET is a conversation number, or a part of its title ("fili-im send Anna hello"): one match
-    /// sends, several list the candidates and send nothing
-    Send { target: String, text: String },
+    /// Send a message. TARGET is a conversation number, or a part of its title ("fili-im send Anna hello"): one match
+    /// sends, several list the candidates and send nothing. --file sends files (one message each, the text with the first)
+    Send {
+        target: String,
+        #[arg(default_value = "")]
+        text: String,
+        /// A file to send (repeat for several)
+        #[arg(long = "file", value_name = "FILE")]
+        files: Vec<std::path::PathBuf>,
+    },
     /// Mark a conversation read here
     Read {
         chat: i64,
@@ -267,7 +274,18 @@ fn run(cli: Cli) -> Result<()> {
             let messages = client.call("messages.list", json!({"chat": chat, "limit": limit}))?;
             print(j, &messages, |m| m.as_array().into_iter().flatten().map(message_line).collect::<Vec<_>>().join("\n"));
         }
-        Cmd::Send { target, text } => {
+        Cmd::Send { target, text, files } => {
+            if text.is_empty() && files.is_empty() {
+                anyhow::bail!("nothing to send: give a text or --file");
+            }
+            // The daemon reads the files: absolute paths, checked here so that nothing is sent when one is missing
+            let files = files
+                .iter()
+                .map(|f| match std::fs::canonicalize(f) {
+                    Ok(p) if p.is_file() => Ok(p),
+                    _ => Err(anyhow::anyhow!("not a file: {}", f.display())),
+                })
+                .collect::<Result<Vec<_>>>()?;
             let (chat, title) = match target.parse::<i64>() {
                 Ok(id) => (id, None),
                 Err(_) => {
@@ -294,7 +312,16 @@ fn run(cli: Cli) -> Result<()> {
                     }
                 }
             };
-            let message = client.call("send", json!({"chat": chat, "text": text}))?;
+            let message = if files.is_empty() {
+                client.call("send", json!({"chat": chat, "text": text}))?
+            } else {
+                let mut sent = Vec::new();
+                for (i, f) in files.iter().enumerate() {
+                    let text = if i == 0 { text.as_str() } else { "" };
+                    sent.push(client.call("send", json!({"chat": chat, "text": text, "media": {"path": f}}))?);
+                }
+                if sent.len() == 1 { sent.remove(0) } else { Value::Array(sent) }
+            };
             print(j, &message, |_| match &title {
                 Some(t) => format!("Sent to {t} ({chat})"),
                 None => format!("Sent to conversation {chat}"),
