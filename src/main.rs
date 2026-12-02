@@ -77,6 +77,8 @@ enum Cmd {
     },
     /// The people of every account, for the address book of Filigrane (JSON rows of the contacts contract)
     Contacts,
+    /// The profile picture of a conversation: fetched through its account when it is not kept yet, prints the path of the file
+    Avatar { chat: i64 },
     /// Show the window, on a conversation if given (starts it when it is not open)
     Open { chat: Option<i64> },
     /// Print the daemon's events as they come (JSON lines)
@@ -287,6 +289,10 @@ fn run(cli: Cli) -> Result<()> {
                     .collect::<Vec<_>>()
                     .join("\n")
             });
+        }
+        Cmd::Avatar { chat } => {
+            let picture = client.call("avatar.fetch", json!({"chat": chat}))?;
+            print(j, &picture, |p| p["path"].as_str().unwrap_or("").to_string());
         }
         Cmd::Messages { chat, limit } => {
             let messages = client.call("messages.list", json!({"chat": chat, "limit": limit}))?;

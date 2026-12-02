@@ -381,11 +381,19 @@ impl Store {
                 (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?);
             let (platform, account_name, chat, last): (String, String, Option<i64>, Option<i64>) =
                 (r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?);
+            let row_account = account.clone();
             let mut row = json!({"v": 1, "id": format!("{account}:{native}"), "name": name.unwrap_or_default(),
                 "emails": [], "phones": phone.into_iter().collect::<Vec<_>>(), "source": platform,
                 "account": if account_name.is_empty() { account } else { account_name }});
             if let Some(chat) = chat {
                 row["open"] = json!(format!("fili-im open {chat}"));
+                // The profile picture the window already cached (never fetched here)
+                let photo = crate::paths::data_dir().join("avatars").join(&row_account).join(format!("{chat}.jpg"));
+                if photo.is_file() {
+                    row["photo"] = json!(photo.display().to_string());
+                } else {
+                    row["photo_cmd"] = json!(format!("fili-im avatar {chat}"));
+                }
             }
             if let Some(last) = last.filter(|t| *t > 0) {
                 row["seen"] = json!(last / 1000);
