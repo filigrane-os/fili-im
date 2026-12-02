@@ -57,10 +57,13 @@ FiliSidebar {
             model: win.accounts
             FiliSidebarRow {
                 required property var modelData
-                dotColor: side.stateColor(modelData)
+                // Full: a dot of the state. Folded: the account's icon with the dot of its state under it
+                dotColor: side.folded ? "transparent" : side.stateColor(modelData)
+                iconName: side.folded ? ({ whatsapp: "whatsapp", gmessages: "gmessages" })[modelData.platform] || "chat" : ""
+                railDot: side.stateColor(modelData)
                 label: side.accountLabel(modelData)
                 // Connected: the dot says the presence; otherwise the state in words
-                count: modelData.state === "connected" ? "" : side.stateWord(modelData)
+                count: modelData.state === "connected" || side.folded ? "" : side.stateWord(modelData)
                 selected: win.filter === "account:" + modelData.key
                 onClicked: win.filter = "account:" + modelData.key
                 onContextRequested: (x, y) => win.openAccountMenu(modelData, x, y)
@@ -79,13 +82,28 @@ FiliSidebar {
                 width: side.width - FiliTheme.borderWidth
                 dotColor: win.presenceColor(win.presence)
                 label: win.presenceLabel(win.presence)
-                count: "▾"
+                count: side.folded ? "" : "▾"
                 onClicked: { const p = statusRow.mapToItem(null, FiliTheme.space3, 0); win.openStatusMenu(p.x, p.y - 4 * 26 - 12); }
             }
         },
         FiliButton {
+            visible: !side.folded
             label: Conversations.tr("Add Account…")
             onClicked: { const p = mapToItem(null, 0, 0); win.addAccount(p.x, p.y - 80); }
+        },
+        // Folded: the plus under the status
+        Item {
+            visible: side.folded
+            width: 1
+            height: side.folded ? addRow.height : 0
+            FiliSidebarRow {
+                id: addRow
+                x: -(FiliTheme.space2 + 2)
+                width: side.width - FiliTheme.borderWidth
+                iconName: "plus"
+                label: Conversations.tr("Add Account…")
+                onClicked: { const p = addRow.mapToItem(null, FiliTheme.space3, 0); win.addAccount(p.x, p.y - 80); }
+            }
         }
     ]
 }

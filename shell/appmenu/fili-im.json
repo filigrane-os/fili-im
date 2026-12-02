@@ -189,6 +189,11 @@
           "exec": "fili-im ctl --pid %pid action unread-box"
         },
         {
+          "label": "Fold Sidebar to Icons",
+          "keys": "Ctrl+B",
+          "exec": "fili-im ctl --pid %pid action toggle-sidebar"
+        },
+        {
           "sep": true
         },
         {
