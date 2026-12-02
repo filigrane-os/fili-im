@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.0 - 2026-12-02
+
+- The "Text" view: a switch bubbles / text in the header of a conversation (also Ctrl+1, Ctrl+2 and View > As Bubbles / As
+  Text in the bar). The conversation becomes one text where a selection runs over as many messages as one wants (drag,
+  Shift+click, Ctrl+A, Copy); Ctrl + drag takes a block (the times, the names). Only the last 500 messages are laid out,
+  "Load earlier messages" shows more.
+- Picking messages: a check appears on a message under the pointer (also Select in its menu); a click on a message then
+  picks it, Shift+click picks the range from the last one. A bar says "N selected" with Copy (one line per message, with the
+  time and the name) and Cancel; Esc cancels, Ctrl+A picks every message.
+- The name of the contact in the header no longer runs under the new switch in a narrow window.
+- fili-ui kit v0.13.0.
+
 ## 0.6.0 - 2026-12-01
 
 - Private reading (Ctrl+Shift+P, the eye in the header, the menu of the bar): opening a conversation neither sends a read

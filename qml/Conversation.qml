@@ -19,6 +19,43 @@ Rectangle {
     onMessagesChanged: if (!incremental) rebuildModel()
     property bool more: false
     property bool loading: false
+    // ---- The "Text" view and the picking of messages ------------------------------------------------------------------
+    // Text: the conversation as one text, a selection runs over any number of messages. Bubbles: a check on each message
+    // (hover, or the Select entry of its menu), Shift+click for a range, then Copy.
+    property bool textMode: false
+    FiliPicker { id: picker }
+    function senderOf(m) { return m.from_me ? Conversations.tr("Me") : (m.sender_name || m.sender || (person ? person.title : "")); }
+    function bodyOf(m) { return m.text.plain !== "" ? m.text.plain : (m.media ? "[" + Conversations.tr("Attachment") + "]" : ""); }
+    readonly property var transcriptEntries: {
+        if (!textMode)
+            return [];
+        const out = [];
+        let day = "";
+        messages.forEach(m => {
+            const d = new Date(m.timestamp).toDateString();
+            if (d !== day) {
+                day = d;
+                out.push({ day: dayLabel(m.timestamp) });
+            }
+            out.push({ who: senderOf(m), time: Qt.formatTime(new Date(m.timestamp), "hh:mm"), text: bodyOf(m) });
+        });
+        return out;
+    }
+    function indexOfMessage(id) { return messages.findIndex(m => m.id === id); }
+    // One line per picked message, oldest first: "10:32  Anna  text" (with the date when they are not all of one day)
+    function pickedText() {
+        const picked = messages.filter(m => picker.has(m.id));
+        const oneDay = new Set(picked.map(m => new Date(m.timestamp).toDateString())).size <= 1;
+        return picked.map(m => Qt.formatDateTime(new Date(m.timestamp), oneDay ? "hh:mm" : "yyyy-MM-dd hh:mm") + "  " + senderOf(m) + "  " + bodyOf(m)).join("\n");
+    }
+    function copyPicked() {
+        if (picker.count === 0)
+            return;
+        Conversations.copyText(pickedText());
+        picker.clear();
+    }
+    function pickAll() { picker.clear(); messages.forEach((m, i) => picker.toggle(m.id, i)); }
+    function showText(on) { picker.clear(); transcript.clearSelection(); textMode = on; }
     // Messages received while the view was scrolled up, counted on the "latest messages" button
     property int unseen: 0
     // `person`: who the view is about (the first conversation of the person); `chat`: where a message goes
@@ -174,8 +211,12 @@ Rectangle {
         for (let i = messages.length - 1; i >= 0; i--) if (!messages[i].from_me && !messages[i].deleted) { win.replyTo = messages[i]; break; }
         composer.focusInput();
     }
-    function copySelection() { if (messages.length) Conversations.copyText(messages[messages.length - 1].text.plain); }
-    function selectAll() { }
+    function copySelection() {
+        if (picker.count > 0) copyPicked();
+        else if (textMode && transcript.hasSelection) transcript.copy();
+        else if (messages.length) Conversations.copyText(messages[messages.length - 1].text.plain);
+    }
+    function selectAll() { if (textMode) transcript.selectAll(); else pickAll(); }
     function dayLabel(ms) {
         const d = new Date(ms), now = new Date();
         if (d.toDateString() === now.toDateString()) return Conversations.tr("Today");
@@ -242,10 +283,20 @@ Rectangle {
             }
         }
 
+        // Bubbles or the whole conversation as one text
+        FiliViewSwitch {
+            id: viewSwitch
+            anchors { right: parent.right; rightMargin: FiliTheme.margin; verticalCenter: parent.verticalCenter }
+            mode: view.textMode ? "text" : "bubbles"
+            modes: [{ key: "bubbles", icon: "chat", tip: Conversations.tr("Bubbles") }, { key: "text", icon: "file-text", tip: Conversations.tr("Text") }]
+            onChose: key => view.showText(key === "text")
+        }
         // Who it is: a click opens the contact card
         Item {
             id: identity
-            anchors { left: head.tabs ? platformTabs.right : parent.left; right: parent.right; top: parent.top; bottom: parent.bottom }
+            anchors { left: head.tabs ? platformTabs.right : parent.left; right: viewSwitch.left; top: parent.top; bottom: parent.bottom; rightMargin: FiliTheme.space2 }
+            // What does not fit stays inside: the name never runs under the view switch
+            clip: true
             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: if (view.person) win.showContact(view.person) }
             TextMetrics { id: titleMetrics; text: view.person ? view.person.title : ""; font.family: FiliTheme.font; font.pixelSize: FiliTheme.size + 1; font.weight: FiliTheme.weightAccent }
             Row {
@@ -264,7 +315,7 @@ Rectangle {
                 }
                 Column {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: Math.max(60, Math.min(titleMetrics.width + 2, identity.width - 34 - 3 * FiliTheme.margin))
+                    width: Math.max(0, Math.min(titleMetrics.width + 2, identity.width - 34 - 3 * FiliTheme.margin))
                     Text {
                         id: titleText
                         width: parent.width
@@ -326,9 +377,27 @@ Rectangle {
         }
     }
 
+    FiliTranscript {
+        id: transcript
+        visible: view.textMode && win.current !== 0
+        anchors { top: findBar.visible ? findBar.bottom : head.bottom; left: parent.left; right: parent.right; bottom: composer.top }
+        entries: view.transcriptEntries
+        more: view.more
+        onLoadEarlier: view.loadEarlier()
+    }
+    FiliPickBar {
+        id: pickBar
+        z: 10
+        anchors { left: parent.left; right: parent.right; bottom: composer.top; leftMargin: FiliTheme.margin; rightMargin: FiliTheme.margin; bottomMargin: FiliTheme.space2 }
+        count: picker.count
+        onCopyRequested: view.copyPicked()
+        onCancelled: picker.clear()
+    }
+    Shortcut { sequences: [StandardKey.Cancel]; enabled: picker.count > 0 && view.visible; onActivated: picker.clear() }
+
     ListView {
         id: list_
-        visible: win.current !== 0
+        visible: win.current !== 0 && !view.textMode
         anchors { top: findBar.visible ? findBar.bottom : head.bottom; left: parent.left; right: parent.right; bottom: composer.top }
         clip: true
         model: msgModel
@@ -381,6 +450,8 @@ Rectangle {
                 font.weight: FiliTheme.weightAccent
                 color: FiliTheme.muted
             }
+            // A picked message
+            Rectangle { visible: picker.has(item.modelData.id); anchors.fill: parent; color: FiliTheme.alpha(FiliTheme.accentColor, 0.14) }
             Bubble {
                 id: bubble
                 y: (item.newDay ? 34 : 0) + (item.sameSender ? 0 : 6)
@@ -398,9 +469,37 @@ Rectangle {
                 onRetry: win.rpc("message.retry", { message: item.modelData.id })
                 onQuoteClicked: if (bubble.quoted) view.revealMessage(bubble.quoted.id)
             }
+            // While messages are picked a click anywhere on a message picks it (the text under it is not selected then)
+            MouseArea {
+                anchors.fill: parent
+                enabled: picker.count > 0
+                acceptedButtons: Qt.LeftButton
+                onClicked: m => (m.modifiers & Qt.ShiftModifier) ? picker.extend(item.index, i => view.messages[i] ? view.messages[i].id : null) : picker.toggle(item.modelData.id, item.index)
+            }
+            // The check: on the left of the message while the pointer is over it, or while messages are picked
+            Rectangle {
+                id: pickDot
+                visible: hover.hovered || picker.count > 0
+                readonly property bool on: picker.has(item.modelData.id)
+                x: 4
+                y: bubble.y + 6
+                width: 18; height: 18; radius: 9
+                color: on ? FiliTheme.accentColor : FiliTheme.background
+                border.width: 1
+                border.color: on ? FiliTheme.accentColor : FiliTheme.textSecondary
+                FiliIcon { visible: pickDot.on; anchors.centerIn: parent; name: "check"; size: 12; color: "#ffffff" }
+                MouseArea {
+                    anchors { fill: parent; margins: -4 }
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: m => (m.modifiers & Qt.ShiftModifier) ? picker.extend(item.index, i => view.messages[i] ? view.messages[i].id : null) : picker.toggle(item.modelData.id, item.index)
+                }
+                Accessible.role: Accessible.CheckBox
+                Accessible.name: Conversations.tr("Select")
+                Accessible.checked: on
+            }
             // The platform of the message, on its left (the views that mix several)
             Rectangle {
-                visible: win.scope === 0 && win.grouped
+                visible: win.scope === 0 && win.grouped && !pickDot.visible
                 x: bubble.x - 24
                 y: bubble.y + 4
                 width: 18; height: 18; radius: 9
@@ -528,6 +627,7 @@ Rectangle {
             if (m.media && !m.deleted) entries.push({ id: "open", label: Conversations.tr("Open"), hint: "Space" });
             if (m.media && !m.deleted) entries.push({ id: "save", label: Conversations.tr("Save to Downloads") });
             if (m.text.plain !== "") entries.push({ id: "copy", label: Conversations.tr("Copy") });
+            entries.push({ id: "pick", label: Conversations.tr("Select") });
             if (m.from_me && capsFor(m).edit && !m.deleted && m.kind === "text" && m.native_id) entries.push({ id: "edit", label: Conversations.tr("Edit…") });
             entries.push({ id: "delete-local", label: Conversations.tr("Delete for Me"), danger: true });
             if (m.from_me && capsFor(m).delete && !m.deleted && m.native_id) entries.push({ id: "delete-all", label: Conversations.tr("Delete for Everyone"), danger: true });
@@ -548,6 +648,7 @@ Rectangle {
             else if (id === "open") win.quickLook(m.id);
             else if (id === "save") win.saveMedia(m);
             else if (id === "copy") Conversations.copyText(m.text.plain);
+            else if (id === "pick") picker.toggle(m.id, view.indexOfMessage(m.id));
             else if (id === "edit") composer.startEdit(m);
             else if (id === "delete-local") win.rpc("delete", { message: m.id, local: true }, () => { view.messages = view.messages.filter(x => x.id !== m.id); });
             else if (id === "delete-all") win.rpc("delete", { message: m.id, for_everyone: true });

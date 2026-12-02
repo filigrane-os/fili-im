@@ -500,6 +500,8 @@ ApplicationWindow {
             else if (name === "new-conversation") switchCard.show();
             else if (name === "shortcuts") shortcutsCard.show();
             else if (name === "copy") conversation.copySelection();
+            else if (name === "view-bubbles") conversation.showText(false);
+            else if (name === "view-text") conversation.showText(true);
             else if (name === "select-all") conversation.selectAll();
         }
     }
@@ -515,6 +517,8 @@ ApplicationWindow {
     Shortcut { sequences: ["Ctrl+Shift+F"]; onActivated: win.openSearch() }
     Shortcut { sequences: ["Ctrl+K", "Ctrl+N"]; onActivated: switchCard.show() }
     Shortcut { sequences: ["F1", "Ctrl+/"]; onActivated: shortcutsCard.show() }
+    Shortcut { sequences: ["Ctrl+1"]; onActivated: conversation.showText(false) }
+    Shortcut { sequences: ["Ctrl+2"]; onActivated: conversation.showText(true) }
     Shortcut { sequences: ["Ctrl+U"]; onActivated: win.filter = win.filter === "unread" ? "all" : "unread" }
     Shortcut { sequences: ["Ctrl+Shift+W"]; onActivated: windowPanel.visible ? windowPanel.close() : windowPanel.open() }
     Shortcut { sequences: ["Ctrl+Shift+L"]; onActivated: debug.open = !debug.open }

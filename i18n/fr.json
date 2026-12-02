@@ -396,5 +396,14 @@
  "the phone no longer has this message": "le téléphone n’a plus ce message",
  "Save to Downloads": "Enregistrer dans Téléchargements",
  "Saved to Downloads: %1": "Enregistré dans Téléchargements : %1",
- "The file could not be saved": "Le fichier n’a pas pu être enregistré"
+ "The file could not be saved": "Le fichier n’a pas pu être enregistré",
+ "Bubbles": "Bulles",
+ "Text": "Texte",
+ "Select": "Sélectionner",
+ "Me": "Moi",
+ "Attachment": "Pièce jointe",
+ "As Bubbles": "En bulles",
+ "As Text": "En texte",
+ "Selection": "Sélection",
+ "Messages as text": "Messages en texte"
 }
