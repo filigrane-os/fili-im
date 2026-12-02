@@ -365,6 +365,23 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Gives the contacts that are only a number the name the address book of Filigrane has for it (`names`: by the digits of the
+    /// number). A name a platform or the user gave is never replaced. Returns how many got one.
+    pub fn fill_names(&self, names: &std::collections::HashMap<String, String>) -> Result<usize> {
+        let mut stmt =
+            self.conn.prepare("SELECT id, phone FROM contacts WHERE (name IS NULL OR name = '') AND phone IS NOT NULL")?;
+        let wanted: Vec<(i64, String)> = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        let mut n = 0;
+        for (id, phone) in wanted {
+            if let Some(name) = names.get(&crate::rolodex::digits(&phone)) {
+                n += self
+                    .conn
+                    .execute("UPDATE contacts SET name = ?1 WHERE id = ?2 AND (name IS NULL OR name = '')", params![name, id])?;
+            }
+        }
+        Ok(n)
+    }
+
     /// The people of every account, for the address book of Filigrane (docs/api.md of the distribution, "Contacts"): one
     /// row per contact that has a name or a phone, `open` showing its direct conversation when there is one, `seen` the
     /// time of its last message (seconds). At most `limit` rows, the most recent conversations first.
@@ -928,6 +945,26 @@ mod tests {
             media: None,
             client_id: None,
         }
+    }
+
+    #[test]
+    fn a_number_without_a_name_gets_the_one_of_the_address_book() {
+        let (store, key) = store_with_account();
+        let c = |id: &str, name: Option<&str>, phone: &str| Contact {
+            id: id.into(),
+            name: name.map(Into::into),
+            phone: Some(phone.into()),
+            name_weak: false,
+        };
+        store.upsert_contact(&key, &c("a", None, "+33612345678")).unwrap();
+        store.upsert_contact(&key, &c("b", Some("Given"), "+33700000000")).unwrap();
+        let names = [("33612345678".to_string(), "Sam".to_string()), ("33700000000".to_string(), "Other".to_string())].into();
+        assert_eq!(store.fill_names(&names).unwrap(), 1);
+        let name = |id: &str| -> String {
+            store.conn.query_row("SELECT name FROM contacts WHERE native_id = ?1", [id], |r| r.get(0)).unwrap()
+        };
+        assert_eq!((name("a").as_str(), name("b").as_str()), ("Sam", "Given"), "a name that exists is kept");
+        assert_eq!(store.fill_names(&names).unwrap(), 0);
     }
 
     #[test]
