@@ -40,6 +40,7 @@ FiliSidebar {
             label: Conversations.tr("All")
             selected: win.filter === "all"
             count: win.unreadTotal > 0 ? String(win.unreadTotal) : ""
+            unread: win.unreadTotal > 0
             onClicked: win.filter = "all"
             onContextRequested: (x, y) => win.openInboxMenu(x, y)
         }
