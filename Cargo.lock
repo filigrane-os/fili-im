@@ -383,7 +383,7 @@ checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
 
 [[package]]
 name = "fili-im"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -404,8 +404,8 @@ dependencies = [
 
 [[package]]
 name = "fili-ui"
-version = "0.9.1"
-source = "git+https://github.com/filigrane-os/fili-ui?tag=v0.9.1#5274bac2a969c75e31f049191758ddcaee1fae5a"
+version = "0.13.0"
+source = "git+https://github.com/filigrane-os/fili-ui?tag=v0.13.0#27bd39fbaa8cc6d49ceca55e08c97d2871aaf055"
 dependencies = [
  "cxx",
  "cxx-qt",
