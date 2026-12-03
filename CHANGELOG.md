@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.0 - 2026-12-03
+
+- The sidebar folds to a rail instead of disappearing in a narrow window: each account shows its platform with a dot of
+  its state. Button at the start of the header, Ctrl+B (outside text fields), and by itself below 900 px.
+- `send --file` sends files to a conversation (used by the Share sheet of the other applications).
+- Contacts that are only a number get their name from the address book (Rolodex) when it is installed; Conversations
+  also provides its contacts and their pictures to it.
+- The reply banner stays on one line when the quoted message has several.
+- fili-ui kit v0.16.0.
+
 ## 0.7.0 - 2026-12-02
 
 - The "Text" view: a switch bubbles / text in the header of a conversation (also Ctrl+1, Ctrl+2 and View > As Bubbles / As
