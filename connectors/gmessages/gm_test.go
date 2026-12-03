@@ -91,3 +91,16 @@ func TestFetchWithoutRefIsQuietUnlessAsked(t *testing.T) {
 		t.Fatalf("automatic fetch: %v", err)
 	}
 }
+
+func TestReceiptKind(t *testing.T) {
+	for status, want := range map[gmproto.MessageStatusType]string{
+		gmproto.MessageStatusType_OUTGOING_COMPLETE:  "",
+		gmproto.MessageStatusType_OUTGOING_DELIVERED: "delivered",
+		gmproto.MessageStatusType_OUTGOING_DISPLAYED: "read",
+		gmproto.MessageStatusType_INCOMING_COMPLETE:  "",
+	} {
+		if got := receiptKind(status); got != want {
+			t.Fatalf("%v: %q, want %q", status, got, want)
+		}
+	}
+}
