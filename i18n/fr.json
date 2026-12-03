@@ -408,5 +408,8 @@
  "Messages as text": "Messages en texte",
  "Fold the sidebar to icons": "Réduire la barre latérale en icônes",
  "Show the sidebar": "Afficher la barre latérale",
- "Fold Sidebar to Icons": "Réduire la barre latérale en icônes"
+ "Fold Sidebar to Icons": "Réduire la barre latérale en icônes",
+ "Delivered": "Reçu",
+ "Read": "Lu",
+ "Message sent": "Envoyé"
 }

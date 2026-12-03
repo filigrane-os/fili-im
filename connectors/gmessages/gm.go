@@ -379,7 +379,28 @@ func (c *Connector) message(m *gmproto.Message, live bool) {
 	}
 	c.lastMsg.Store(msg.Chat, msg.ID)
 	c.out.Event("message.new", map[string]any{"live": live, "message": msg})
+	c.receipt(m, msg)
 	c.reactions(m, msg)
+}
+
+// receiptKind is what the phone says became of one of our messages ("" when it only left).
+func receiptKind(status gmproto.MessageStatusType) string {
+	switch status {
+	case gmproto.MessageStatusType_OUTGOING_DELIVERED:
+		return "delivered"
+	case gmproto.MessageStatusType_OUTGOING_DISPLAYED:
+		return "read"
+	}
+	return ""
+}
+
+// receipt follows the message it is about: the daemon only knows messages it has seen.
+func (c *Connector) receipt(m *gmproto.Message, msg Message) {
+	if kind := receiptKind(m.GetMessageStatus().GetStatus()); kind != "" && msg.FromMe {
+		c.out.Event("receipt", map[string]any{
+			"chat": msg.Chat, "messages": []string{msg.ID}, "kind": kind, "timestamp": msg.Timestamp,
+		})
+	}
 }
 
 func (c *Connector) reactions(m *gmproto.Message, msg Message) {
@@ -498,6 +519,7 @@ func (c *Connector) history(ctx context.Context, cli *libgm.Client, conv string)
 	}
 	for _, m := range resp.GetMessages() {
 		if msg, ok := c.convert(m); ok {
+			c.receipt(m, msg)
 			c.reactions(m, msg)
 		}
 	}

@@ -358,6 +358,8 @@ ApplicationWindow {
             if (scopeIds().includes(e.message.chat)) conversation.apply(e.message);
             // A message from someone, while another window is in front (muted conversations stay quiet)
             const c = chatById(e.message.chat);
+            // A receipt on the last message of a conversation shows in the list too
+            if (c && c.last && c.last.id === e.message.id) chats = upsert(chats, Object.assign({}, c, { last: e.message }), "id");
             if (!e.message.from_me && !win.active && !(c && c.muted))
                 win.attend((c ? c.title + ": " : "") + (e.message.text && e.message.text.plain ? e.message.text.plain : Conversations.tr("New message")));
         } else if (e.event === "presence") {

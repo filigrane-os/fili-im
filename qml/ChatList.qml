@@ -32,9 +32,11 @@ Rectangle {
         anchors { top: parent.top; left: parent.left; right: parent.right; rightMargin: FiliTheme.borderWidth }
         height: 40
         FiliTextField {
-            clearable: true
             id: filterField
-            anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: FiliTheme.space3; rightMargin: FiliTheme.space3 }
+            clearable: true
+            bare: true
+            // No frame: the text of the field lines up with the avatars below
+            anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: FiliTheme.space3 - FiliTheme.space2; rightMargin: FiliTheme.space3 - FiliTheme.space2 }
             placeholder: Conversations.tr("Find a conversation")
             onTextChanged: win.listFilter = text
             Keys.onEscapePressed: { text = ""; blurField(); }
@@ -101,8 +103,14 @@ Rectangle {
                 color: win.platformColor(row.platform)
                 Text { anchors.centerIn: parent; text: win.platformName(row.platform).charAt(0); font.pixelSize: 9; font.bold: true; color: "white" }
             }
+            // The last message, when it is mine: sent, delivered or read
+            Ticks {
+                id: lastState
+                message: row.hit ? null : (modelData.last || null)
+                anchors { left: via.visible ? via.right : mark.right; leftMargin: via.visible ? FiliTheme.space2 : FiliTheme.space3; bottom: parent.bottom; bottomMargin: 12 }
+            }
             Text {
-                anchors { left: via.visible ? via.right : mark.right; leftMargin: via.visible ? FiliTheme.space2 : FiliTheme.space3; right: badge.visible ? badge.left : parent.right; rightMargin: FiliTheme.space2; bottom: parent.bottom; bottomMargin: 10 }
+                anchors { left: lastState.visible ? lastState.right : via.visible ? via.right : mark.right; leftMargin: lastState.visible ? FiliTheme.space1 : via.visible ? FiliTheme.space2 : FiliTheme.space3; right: badge.visible ? badge.left : parent.right; rightMargin: FiliTheme.space2; bottom: parent.bottom; bottomMargin: 10 }
                 text: row.hit ? (modelData.snippet || "").replace(/<[^>]*>/g, "") : list.preview(modelData)
                 elide: Text.ElideRight
                 textFormat: Text.PlainText
