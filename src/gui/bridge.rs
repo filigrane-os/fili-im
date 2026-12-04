@@ -28,7 +28,7 @@ pub mod qobject {
         #[cxx_name = "onlineChanged"]
         fn online_changed(self: Pin<&mut Conversations>);
 
-        // Merged theme (defaults of theme.toml + shared theme.toml + ~/.config/filigrane/fili-im.toml), as JSON
+        // Merged theme (kit reader: theme in use + shared theme.toml + ~/.config/filigrane/fili-im.toml), as JSON
         #[qinvokable]
         #[cxx_name = "themeJson"]
         fn theme_json(self: &Conversations) -> QString;
