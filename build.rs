@@ -26,6 +26,7 @@ fn main() {
                 "qml/ChatList.qml",
                 "qml/Conversation.qml",
                 "qml/Bubble.qml",
+                "qml/Ticks.qml",
                 "qml/Composer.qml",
                 "qml/Drafts.qml",
                 "qml/PersonTabs.qml",

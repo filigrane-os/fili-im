@@ -483,6 +483,7 @@ Rectangle {
                 font.pixelSize: FiliTheme.sizeSmall
                 color: b.failed ? FiliTheme.danger : FiliTheme.muted
             }
+            Ticks { message: b.message; anchors.verticalCenter: parent.verticalCenter }
         }
     }
     // Right click anywhere on the bubble (the text selection would swallow it in a MouseArea)

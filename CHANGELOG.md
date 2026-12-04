@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0 - 2026-12-03
+
+- My messages show what became of them: one check = sent, two = delivered, two in the accent colour = read (hover for
+  the word), in the conversation and on the last message in the list of conversations. Google Messages now reports delivered and read too.
+- "Find a conversation" is a bare field, without a frame.
+- fili-ui kit v0.18.0.
+
 ## 0.8.0 - 2026-12-03
 
 - The sidebar folds to a rail instead of disappearing in a narrow window: each account shows its platform with a dot of
