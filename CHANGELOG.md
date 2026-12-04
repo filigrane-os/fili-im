@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.1 - 2026-12-04
+
+- The window follows the theme in use, named themes included (Luxe...): the theme is read by the kit.
+
 ## 0.9.0 - 2026-12-03
 
 - My messages show what became of them: one check = sent, two = delivered, two in the accent colour = read (hover for
