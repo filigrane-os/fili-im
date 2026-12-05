@@ -37,7 +37,11 @@ ApplicationWindow {
     readonly property color tintSurface: FiliTheme.alpha(onAccent, 0.12)
     readonly property color tintHover: FiliTheme.alpha(onAccent, 0.2)
     readonly property color tintBorder: FiliTheme.alpha(onAccent, 0.3)
-    function attend(text) { attentionText = text || Conversations.tr("Needs your attention"); }
+    function attend(text) {
+        attentionText = text || Conversations.tr("Needs your attention");
+        // Tell the compositor too (xdg-activation): niri marks the window urgent, and so does the taskbar
+        if (attentionOn && !active) win.alert(0);
+    }
     onActiveChanged: if (active) attentionText = ""
     property bool searchOpen: false
     property string notice: ""
