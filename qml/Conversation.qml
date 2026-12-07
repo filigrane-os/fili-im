@@ -194,6 +194,8 @@ Rectangle {
     }
     function byNative(id) { return messages.find(m => m.native_id === id) || null; }
     function focusComposer() { composer.focusInput(); }
+    // Files handed over by another application (fili-im open --file): they wait in the message, an edit is left first
+    function attach(paths) { if (composer.editing) composer.cancel(); composer.addPaths(paths); }
     // The message under the pointer: Space opens it in Quick Look when it has a picture, a video or a video link
     property int hoverId: 0
     readonly property var hoverMessage: hoverId ? (messages.find(m => m.id === hoverId) || null) : null

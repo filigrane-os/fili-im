@@ -385,6 +385,20 @@ ApplicationWindow {
         }
     }
 
+    // Files to put in a message, kept until the conversation list is there (the window may be just starting)
+    property var toAttach: []
+    onChatsChanged: if (toAttach.length > 0) Qt.callLater(attachPending)
+    function attachPending() {
+        const ready = toAttach.filter(a => chatById(a.chat));
+        toAttach = toAttach.filter(a => !chatById(a.chat));
+        for (const a of ready) {
+            openChat(a.chat);
+            // A person with several conversations: the message goes to the one that was chosen
+            if (grouped && scope !== a.chat) setScope(a.chat);
+            conversation.attach([a.path]);
+        }
+    }
+
     // ---- Conversations and tabs ---------------------------------------------------------------------------
     function openChat(id) {
         id = canon(id);
@@ -473,6 +487,11 @@ ApplicationWindow {
                 win.openChat(id);
                 if (win.grouped && win.scope !== id && id !== win.current) win.setScope(id);
                 win.raise(); win.requestActivate();
+            }
+            else if (name.startsWith("attach:")) {
+                const cut = name.indexOf(":", 7);
+                win.toAttach.push({ chat: parseInt(name.slice(7, cut)), path: name.slice(cut + 1) });
+                win.attachPending();
             }
             else if (name === "about") aboutCard.show();
             else if (name === "close") Qt.quit();
