@@ -32,6 +32,19 @@ Rectangle {
     readonly property bool isVideo: kind === "video" || kind === "videourl"
     readonly property bool isAudio: kind === "audio" || kind === "voice"
     readonly property bool playable: isVideo || isAudio
+    readonly property bool isPdf: !isPicture && !playable && current !== null && !!current.media && ((current.media.mime || "").indexOf("application/pdf") === 0 || /\.pdf$/i.test(current.media.name || ""))
+    // Pages of the PDF shown: 0 until known, -1 when it cannot be drawn (the card stays)
+    property int pdfPages: 0
+    readonly property int pdfId: isPdf && path !== "" ? current.id : 0
+    onPdfIdChanged: {
+        pdfPages = 0;
+        const id = pdfId;
+        if (id === 0) return;
+        win.rpc("media.page", { message: id, page: 1, size: 1600 }, r => { if (id === pdfId) pdfPages = r.pages; }, () => { if (id === pdfId) pdfPages = -1; });
+    }
+    function scrollPages(step) {
+        if (pdfPages > 0) pages.contentY = Math.max(pages.originY, Math.min(pages.originY + Math.max(0, pages.contentHeight - pages.height), pages.contentY + step));
+    }
 
     // The media of `messages`, oldest first; opens on the message `id`
     function linkItem(m) {
@@ -154,6 +167,13 @@ Rectangle {
     Keys.onEscapePressed: close()
     Keys.onLeftPressed: go(-1)
     Keys.onRightPressed: go(1)
+    Keys.onUpPressed: scrollPages(-80)
+    Keys.onDownPressed: scrollPages(80)
+    Keys.onPressed: e => {
+        if (e.key !== Qt.Key_PageUp && e.key !== Qt.Key_PageDown) return;
+        scrollPages((e.key === Qt.Key_PageUp ? -0.9 : 0.9) * pages.height);
+        e.accepted = true;
+    }
     Keys.onSpacePressed: isPage ? close() : playable && path !== "" ? togglePlay() : close()
 
     MediaDevices { id: outputs }
@@ -237,10 +257,40 @@ Rectangle {
             anchors.fill: parent
             visible: ql.isVideo && ql.path !== ""
         }
+        // PDF: its pages one under the other, drawn as they come into view
+        ListView {
+            id: pages
+            anchors { top: parent.top; bottom: parent.bottom; horizontalCenter: parent.horizontalCenter }
+            width: Math.min(800, parent.width)
+            visible: ql.visible && ql.isPdf && ql.pdfPages > 0
+            model: visible ? ql.pdfPages : 0
+            spacing: FiliTheme.space2
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            KineticScroll {}
+            delegate: Rectangle {
+                id: sheet
+                required property int index
+                property string picture: ""
+                width: pages.width
+                height: drawn.status === Image.Ready && drawn.implicitWidth > 0 ? width * drawn.implicitHeight / drawn.implicitWidth : width * 1.414
+                color: FiliTheme.surface
+                Component.onCompleted: win.rpc("media.page", { message: ql.pdfId, page: index + 1, size: 1600 }, r => { sheet.picture = r.path; }, () => { })
+                Image {
+                    id: drawn
+                    anchors.fill: parent
+                    source: sheet.picture !== "" ? "file://" + encodeURI(sheet.picture) : ""
+                    asynchronous: true
+                    fillMode: Image.PreserveAspectFit
+                }
+                FiliSpinner { anchors.centerIn: parent; size: 72; visible: drawn.status !== Image.Ready }
+            }
+        }
+        FiliScrollBar { flick: pages; visible: pages.visible; anchors { top: pages.top; bottom: pages.bottom; left: pages.right; leftMargin: FiliTheme.space1 } }
         // Voice message / audio / document: a card
         Column {
             anchors.centerIn: parent
-            visible: (ql.isAudio || (!ql.isPicture && !ql.isVideo && !ql.isPage)) && ql.current !== null
+            visible: (ql.isAudio || (!ql.isPicture && !ql.isVideo && !ql.isPage)) && ql.current !== null && !(ql.isPdf && ql.pdfPages > 0)
             spacing: FiliTheme.space2
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
