@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.0
+
+- Share: Conversations declares that it receives files (`shell/share/fili-im.toml`). Choosing a conversation puts them in
+  the message being written there; nothing is sent until you send it.
+- `fili-im open CHAT --file FILE`.
+
 ## 0.10.0
 
 - A Minimize button in the header (fili-ui 0.24.0): the window is put aside in the taskbar and comes back to its place (`fili-window`).
