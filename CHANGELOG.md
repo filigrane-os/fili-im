@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.0
+
+- A Minimize button in the header (fili-ui 0.24.0): the window is put aside in the taskbar and comes back to its place (`fili-window`).
+
 ## 0.9.3 - 2026-12-05
 
 - A window that needs you also tells the compositor: niri marks it urgent and its icon in the taskbar takes the accent.
