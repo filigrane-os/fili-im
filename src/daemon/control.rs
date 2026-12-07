@@ -72,13 +72,14 @@ async fn client(daemon: Arc<Daemon>, stream: UnixStream) {
                 forwarder = Some(tokio::spawn(forward(daemon.events.subscribe(), out.clone())));
             }
             Ok(json!({}))
-        } else if method == "media.fetch" || method == "media.stream" || method == "media.thumb" {
+        } else if method == "media.fetch" || method == "media.stream" || method == "media.thumb" || method == "media.page" {
             // A download can take minutes: answered from its own task so the connection keeps serving other requests.
             let (daemon, out) = (daemon.clone(), out.clone());
             tokio::spawn(async move {
                 let result = match method.as_str() {
                     "media.stream" => media_source(&daemon, &params).await,
                     "media.thumb" => media_thumb(&daemon, &params).await,
+                    "media.page" => media_page(&daemon, &params).await,
                     _ => fetch_media(&daemon, &params).await,
                 };
                 let reply = match result {
@@ -519,6 +520,33 @@ async fn media_source(daemon: &Arc<Daemon>, params: &Map<String, Value>) -> Resu
     args.insert("message".into(), json!(native));
     args.insert("ref".into(), media.get("ref").cloned().unwrap_or(json!(native)));
     conn.command("stream", args, Duration::from_secs(30)).await
+}
+
+/// `media.page {message, page, size}`: the picture of one page of a PDF and the number of pages. The file is fetched
+/// like `media.fetch` does; the pictures are kept beside the video stills.
+async fn media_page(daemon: &Arc<Daemon>, params: &Map<String, Value>) -> Result<Value, ErrorBody> {
+    // A long document scrolled fast asks for many pages: two renderers at a time
+    static RENDERERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+    let id = int_param(params, "message")?;
+    let page = params.get("page").and_then(Value::as_u64).unwrap_or(1).clamp(1, 100_000) as u32;
+    let size = params.get("size").and_then(Value::as_u64).unwrap_or(900).clamp(100, 2400) as u32;
+    let fetched = fetch_file(daemon, params).await?;
+    let file = std::path::PathBuf::from(fetched.get("path").and_then(Value::as_str).unwrap_or(""));
+    let account = daemon.store.lock().unwrap().message_ref(id).map_err(internal)?.map(|(a, _, _)| a);
+    let Some(account) = account else { return Err(ErrorBody::new("not_found", "no such message")) };
+    let dir = paths::media_dir(&account).join("thumbs");
+    paths::private_dir(&dir).map_err(|e| ErrorBody::new("failed", format!("cannot create {}: {e}", dir.display())))?;
+    let failed = || ErrorBody::new("failed", "no picture could be made");
+    let _slot = RENDERERS.acquire().await.map_err(|_| failed())?;
+    let pages = crate::pdf::page_count(&file).await.ok_or_else(failed)?;
+    if page > pages {
+        return Err(ErrorBody::new("not_found", "no such page"));
+    }
+    let picture = dir.join(format!("{id}-p{page}-{size}.png"));
+    if !picture.is_file() {
+        crate::pdf::render(&file, page, size, &picture).await.ok_or_else(failed)?;
+    }
+    Ok(json!({"path": picture.display().to_string(), "pages": pages}))
 }
 
 /// A still picture of a video for the conversation, made by mpv from the streamed file (nothing is downloaded).

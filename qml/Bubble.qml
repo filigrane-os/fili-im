@@ -32,8 +32,11 @@ Rectangle {
     readonly property bool isPicture: hasMedia && (message.media.kind === "image" || message.media.kind === "sticker")
     readonly property bool isVideo: hasMedia && message.media.kind === "video"
     readonly property bool isAudio: hasMedia && (message.media.kind === "audio" || message.media.kind === "voice")
+    // A PDF shows its first page, once it is drawn; until then (or if it cannot be) it stays a chip
+    readonly property bool isPdf: hasMedia && !isPicture && !isVideo && !isAudio && ((message.media.mime || "").indexOf("application/pdf") === 0 || /\.pdf$/i.test(message.media.name || ""))
+    property int pdfPages: 0
     property string thumbPath: ""
-    readonly property bool showsPicture: isPicture || (isVideo && thumbPath !== "")
+    readonly property bool showsPicture: isPicture || ((isVideo || isPdf) && thumbPath !== "")
     // A link in the text: YouTube gets a card (thumbnail and title), a direct video file a chip; both play in Quick Look
     readonly property string linkUrl: { const m = /https?:\/\/[^\s<>"']+/.exec(b.body); return m ? m[0] : ""; }
     readonly property string ytId: { const m = /(?:youtube\.com\/(?:watch\?(?:[^\s#]*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([\w-]{11})/.exec(b.linkUrl); return m ? m[1] : ""; }
@@ -107,6 +110,9 @@ Rectangle {
     Component.onCompleted: {
         if (ogWanted) ogId = Conversations.previewLink(linkUrl);
         if (isPicture && (message.media.size || 0) < 15000000) fetchMedia(false);
+        // Like a picture, a small PDF is downloaded when it appears
+        if (isPdf && (message.media.size || 0) < 10000000)
+            win.rpc("media.page", { message: message.id, page: 1 }, r => { thumbPath = r.path; pdfPages = r.pages; }, () => { });
         // A video shows a still picture made from its stream: nothing is downloaded for it
         if (isVideo) win.rpc("media.thumb", { message: message.id }, r => { thumbPath = r.path; }, () => { });
         if (card) {
@@ -186,7 +192,7 @@ Rectangle {
             // Stills (and the still of a video) use Image, which honours the orientation of photos; only GIF, WebP and APNG animate
             readonly property bool animatedFile: b.isPicture && /\.(gif|webp|apng)$/i.test(b.mediaPath)
             readonly property var shown: animatedFile ? anim : image
-            height: visible ? (shown.status === Image.Ready && shown.implicitWidth > 0 ? Math.min(360, width * shown.implicitHeight / shown.implicitWidth) : 120) : 0
+            height: visible ? (shown.status === Image.Ready && shown.implicitWidth > 0 ? Math.min(b.isPdf ? 200 : 360, width * shown.implicitHeight / shown.implicitWidth) : 120) : 0
             radius: FiliTheme.radiusControl
             color: FiliTheme.backgroundDeep
             clip: true
@@ -194,11 +200,12 @@ Rectangle {
                 id: image
                 anchors.fill: parent
                 visible: !picture.animatedFile
-                source: picture.animatedFile ? "" : b.isVideo ? (b.thumbPath !== "" ? "file://" + encodeURI(b.thumbPath) : "") : b.mediaPath !== "" ? "file://" + encodeURI(b.mediaPath) : ""
+                source: picture.animatedFile ? "" : (b.isVideo || b.isPdf) ? (b.thumbPath !== "" ? "file://" + encodeURI(b.thumbPath) : "") : b.mediaPath !== "" ? "file://" + encodeURI(b.mediaPath) : ""
                 asynchronous: true
                 cache: true
                 autoTransform: true
                 sourceSize.width: 640
+                verticalAlignment: b.isPdf ? Image.AlignTop : Image.AlignVCenter   // the head of the page says what it is
                 fillMode: Image.PreserveAspectCrop   // cover: a tall picture fills the box (cropped) instead of floating in black bars
             }
             AnimatedImage {
@@ -236,9 +243,19 @@ Rectangle {
             MouseArea { anchors.fill: parent; enabled: !b.isVideo; cursorShape: Qt.PointingHandCursor; onClicked: b.isPicture && b.mediaPath === "" ? b.fetchMedia(true) : win.quickLook(b.message.id) }
         }
         Text {
+            visible: b.isPdf && b.showsPicture
+            width: parent.width
+            text: b.hasMedia ? b.mediaLabel : ""
+            elide: Text.ElideMiddle
+            textFormat: Text.PlainText
+            font.family: FiliTheme.font
+            font.pixelSize: FiliTheme.sizeList
+            color: FiliTheme.text
+        }
+        Text {
             visible: b.showsPicture && b.mediaInfo !== ""
             width: parent.width
-            text: b.mediaInfo
+            text: b.pdfPages > 1 ? b.mediaInfo + " · " + Conversations.tr("%1 pages").replace("%1", b.pdfPages) : b.mediaInfo
             elide: Text.ElideRight
             textFormat: Text.PlainText
             font.family: FiliTheme.font

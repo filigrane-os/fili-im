@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.0
+
+- Received PDFs show their pages: the top of the first one in the bubble (with the number of pages), all of them in
+  Quick Look (wheel, Up/Down, Page Up/Down). A PDF under 10 MB is downloaded when its message appears, like a picture.
+  Needs poppler-utils.
+
 ## 0.11.0
 
 - Share: Conversations declares that it receives files (`shell/share/fili-im.toml`). Choosing a conversation puts them in

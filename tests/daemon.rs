@@ -298,6 +298,14 @@ fn the_command_line_sends_a_file() {
     let sent: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(sent["kind"], "file", "{sent}");
     assert_eq!(sent["media"]["name"], "report.pdf");
+    // Its pages can be drawn (one empty page, a hostile title that looks like the page count)
+    std::fs::write(&file, "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 280]>>endobj\n4 0 obj<</Title(x\\nPages: 99)>>endobj\ntrailer<</Root 1 0 R/Info 4 0 R>>\n%%EOF\n").unwrap();
+    let out = cli(&["send", &paul.to_string(), "--file", file.to_str().unwrap(), "--json"]);
+    let drawable: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let page = c.call("media.page", json!({"message": drawable["id"], "page": 1, "size": 300}));
+    assert_eq!(page["pages"], 1, "{page}");
+    let picture = std::fs::read(page["path"].as_str().unwrap()).unwrap();
+    assert!(picture.starts_with(b"\x89PNG"));
     // A missing file sends nothing
     let out = cli(&["send", &paul.to_string(), "--file", "/nonexistent/x.pdf"]);
     assert!(!out.status.success());
