@@ -1,0 +1,7 @@
+# Conversations receives files (docs/api.md of the distribution, "Share"): they wait in the message to the chosen
+# conversation, which the user sends.
+name = "Conversations"
+send = "fili-im open %peer --file %f"
+peers = "fili-im chats --json --limit 40"
+hint = "Choose a conversation. Nothing is sent until you send the message."
+hint_fr = "Choisir une conversation. Rien n’est envoyé tant que le message n’est pas envoyé."

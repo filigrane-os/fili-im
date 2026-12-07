@@ -60,6 +60,26 @@ fn is_open_chat(name: &str) -> bool {
     name.strip_prefix("open-chat:").is_some_and(|id| !id.is_empty() && id.len() < 12 && id.bytes().all(|b| b.is_ascii_digit()))
 }
 
+/// `attach<TAB>CHAT<TAB>PATH` becomes `attach:CHAT:PATH` for the interface, which puts the file in the message being
+/// written to that conversation (nothing is sent).
+fn attachment(request: &str) -> Option<String> {
+    let (chat, path) = request.split_once('\t')?;
+    let file = Path::new(path);
+    (is_open_chat(&format!("open-chat:{chat}")) && file.is_absolute() && file.is_file()).then(|| format!("attach:{chat}:{path}"))
+}
+
+/// Puts files in the message being written to a conversation, starting the window when there is none.
+pub fn attach(chat: i64, files: &[PathBuf]) -> Result<(), String> {
+    show_window(&[]);
+    for file in files {
+        let path =
+            file.to_str().filter(|p| !p.contains(['\n', '\t'])).ok_or_else(|| format!("unsupported file name: {file:?}"))?;
+        request(None, &format!("attach\t{chat}\t{path}\n"))?;
+    }
+    focus_existing();
+    Ok(())
+}
+
 fn dir() -> Option<PathBuf> {
     let dir = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?).join("fili-im").join("windows");
     fs::create_dir_all(&dir).ok()?;
@@ -67,7 +87,15 @@ fn dir() -> Option<PathBuf> {
 }
 
 fn answer(request: &str) -> (String, Option<String>) {
-    let (verb, name) = request.trim().split_once('\t').unwrap_or((request.trim(), ""));
+    // Only the line end is dropped: a file name may end with a space
+    let request = request.trim_end_matches('\n');
+    let (verb, name) = request.split_once('\t').unwrap_or((request, ""));
+    if verb == "attach" {
+        return match attachment(name) {
+            Some(command) => ("{\"ok\":true}".into(), Some(command)),
+            None => ("{\"ok\":false,\"error\":\"not a file or not a conversation\"}".into(), None),
+        };
+    }
     if verb == "action" && (ACTIONS.contains(&name) || is_open_chat(name)) {
         ("{\"ok\":true}".into(), Some(name.to_owned()))
     } else if verb == "action" {
@@ -95,7 +123,7 @@ pub fn serve(on_action: impl Fn(String) + Send + 'static) {
         for mut c in listener.incoming().flatten() {
             let _ = c.set_read_timeout(Some(Duration::from_secs(2)));
             let mut text = String::new();
-            let _ = (&mut c).take(4096).read_to_string(&mut text);
+            let _ = (&mut c).take(8192).read_to_string(&mut text);
             let (reply, action) = answer(&text);
             if let Some(name) = action {
                 on_action(name);
@@ -180,6 +208,19 @@ pub fn show_window(actions: &[String]) {
     }
 }
 
+/// One command to a window; Ok carries its answer.
+fn request(pid: Option<&str>, line: &str) -> Result<String, String> {
+    let sock = target(pid).ok_or("no fili-im window")?;
+    let mut c = UnixStream::connect(sock).map_err(|e| e.to_string())?;
+    c.set_read_timeout(Some(Duration::from_secs(5))).ok();
+    c.write_all(line.as_bytes()).map_err(|e| e.to_string())?;
+    c.shutdown(std::net::Shutdown::Write).ok();
+    let mut reply = String::new();
+    let _ = c.read_to_string(&mut reply);
+    let reply = reply.trim().to_owned();
+    if reply.starts_with("{\"ok\":true") { Ok(reply) } else { Err(reply) }
+}
+
 const USAGE: &str = "usage: fili-im ctl [--pid PID] action NAME | actions";
 
 /// `fili-im ctl ...` (arguments after `ctl`): prints the JSON answer; Err carries the reason.
@@ -192,17 +233,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
         [verb] if verb == "actions" => {
             Ok(format!("[{}]", ACTIONS.iter().map(|a| format!("\"{a}\"")).collect::<Vec<_>>().join(",")))
         }
-        [verb, name] if verb == "action" => {
-            let sock = target(pid).ok_or("no fili-im window")?;
-            let mut c = UnixStream::connect(sock).map_err(|e| e.to_string())?;
-            c.set_read_timeout(Some(Duration::from_secs(5))).ok();
-            c.write_all(format!("action\t{name}\n").as_bytes()).map_err(|e| e.to_string())?;
-            c.shutdown(std::net::Shutdown::Write).ok();
-            let mut reply = String::new();
-            let _ = c.read_to_string(&mut reply);
-            let reply = reply.trim().to_owned();
-            if reply.starts_with("{\"ok\":true") { Ok(reply) } else { Err(reply) }
-        }
+        [verb, name] if verb == "action" => request(pid, &format!("action\t{name}\n")),
         _ => Err(USAGE.into()),
     }
 }
@@ -210,6 +241,19 @@ pub fn run(args: &[String]) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_real_file_of_a_conversation_is_attached() {
+        let file = std::env::temp_dir().join(format!("fili-im-attach {} ", std::process::id()));
+        fs::write(&file, "x").unwrap();
+        let path = file.to_str().unwrap();
+        assert_eq!(answer(&format!("attach\t7\t{path}\n")).1, Some(format!("attach:7:{path}")));
+        assert_eq!(answer(&format!("attach\tx\t{path}\n")).1, None);
+        assert_eq!(answer("attach\t7\tCargo.toml\n").1, None, "absolute paths only");
+        assert_eq!(answer("attach\t7\t/\n").1, None, "files only");
+        assert_eq!(answer(&format!("action\tattach:7:{path}\n")).1, None, "not an action");
+        fs::remove_file(file).unwrap();
+    }
 
     #[test]
     fn a_zombie_window_is_not_alive() {

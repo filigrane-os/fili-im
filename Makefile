@@ -54,7 +54,7 @@ uninstall:
 	rm -f $(DESTDIR)$(DATADIR)/icons/hicolor/scalable/apps/fili-im.svg
 	rm -rf $(DESTDIR)$(DATADIR)/licenses/fili-im
 	rm -rf $(DESTDIR)$(DATADIR)/filigrane/shell/fili-bar/messages
-	rm -f $(DESTDIR)$(DATADIR)/filigrane/shell/ctl/fili-im.json $(DESTDIR)$(DATADIR)/filigrane/shell/appmenu/fili-im.json $(DESTDIR)$(DATADIR)/filigrane/shell/lia/fili-im.md $(DESTDIR)$(DATADIR)/filigrane/shell/contacts/fili-im.toml
+	rm -f $(DESTDIR)$(DATADIR)/filigrane/shell/ctl/fili-im.json $(DESTDIR)$(DATADIR)/filigrane/shell/appmenu/fili-im.json $(DESTDIR)$(DATADIR)/filigrane/shell/lia/fili-im.md $(DESTDIR)$(DATADIR)/filigrane/shell/contacts/fili-im.toml $(DESTDIR)$(DATADIR)/filigrane/shell/share/fili-im.toml
 
 test:
 	# --release like every Filigrane application: the debug test binaries of the CI container do not link the cxx-qt

@@ -68,10 +68,10 @@ Rectangle {
     function focusInput() { input.forceActiveFocus(); }
     function startEdit(m) { editing = m; win.replyTo = null; input.text = m.text.plain; input.forceActiveFocus(); input.cursorPosition = input.length; }
     function cancel() { editing = null; win.replyTo = null; }
-    function addFiles(urls) {
+    function addFiles(urls) { addPaths(Array.from(urls, u => decodeURIComponent(String(u).replace(/^file:\/\//, "")))); }
+    function addPaths(paths) {
         const next = files.slice();
-        for (const u of urls) {
-            const path = decodeURIComponent(String(u).replace(/^file:\/\//, ""));
+        for (const path of paths) {
             if (path !== "" && !next.some(f => f.path === path)) next.push({ path: path, name: path.split("/").pop() });
         }
         files = next;

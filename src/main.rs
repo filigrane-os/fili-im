@@ -86,8 +86,13 @@ enum Cmd {
     Contacts,
     /// The profile picture of a conversation: fetched through its account when it is not kept yet, prints the path of the file
     Avatar { chat: i64 },
-    /// Show the window, on a conversation if given (starts it when it is not open)
-    Open { chat: Option<i64> },
+    /// Show the window, on a conversation if given (starts it when it is not open). --file adds files to the message
+    /// being written there, without sending it
+    Open {
+        chat: Option<i64>,
+        #[arg(long = "file", value_name = "FILE", requires = "chat")]
+        files: Vec<std::path::PathBuf>,
+    },
     /// Print the daemon's events as they come (JSON lines)
     Watch,
 }
@@ -122,6 +127,17 @@ fn main() {
         eprintln!("fili-im: {e:#}");
         std::process::exit(1);
     }
+}
+
+/// The absolute paths of files that all exist; one that does not is an error.
+fn regular_files(files: &[std::path::PathBuf]) -> Result<Vec<std::path::PathBuf>> {
+    files
+        .iter()
+        .map(|f| match std::fs::canonicalize(f) {
+            Ok(p) if p.is_file() => Ok(p),
+            _ => Err(anyhow::anyhow!("not a file: {}", f.display())),
+        })
+        .collect()
 }
 
 fn print(json_out: bool, value: &Value, text: impl FnOnce(&Value) -> String) {
@@ -196,8 +212,12 @@ fn account_line(a: &Value) -> String {
 }
 
 fn run(cli: Cli) -> Result<()> {
-    if let Some(Cmd::Open { chat }) = cli.command {
+    if let Some(Cmd::Open { chat, files }) = &cli.command {
         // No daemon needed: this only drives the window
+        if let Some(chat) = chat.filter(|_| !files.is_empty()) {
+            let files = regular_files(files)?;
+            return fili_im::ctl::attach(chat, &files).map_err(anyhow::Error::msg);
+        }
         fili_im::ctl::show_window(&chat.map(|c| vec![format!("open-chat:{c}")]).unwrap_or_default());
         return Ok(());
     }
@@ -310,13 +330,7 @@ fn run(cli: Cli) -> Result<()> {
                 anyhow::bail!("nothing to send: give a text or --file");
             }
             // The daemon reads the files: absolute paths, checked here so that nothing is sent when one is missing
-            let files = files
-                .iter()
-                .map(|f| match std::fs::canonicalize(f) {
-                    Ok(p) if p.is_file() => Ok(p),
-                    _ => Err(anyhow::anyhow!("not a file: {}", f.display())),
-                })
-                .collect::<Result<Vec<_>>>()?;
+            let files = regular_files(&files)?;
             let (chat, title) = match target.parse::<i64>() {
                 Ok(id) => (id, None),
                 Err(_) => {
