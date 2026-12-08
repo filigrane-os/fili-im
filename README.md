@@ -1,7 +1,7 @@
 # Conversations (fili-im)
 
-Instant messaging for [Filigrane](https://github.com/filigrane-os): WhatsApp and Google Messages (SMS, MMS, RCS), then
-Telegram, Signal, Matrix, Discord… in one light native application.
+Instant messaging for [Filigrane](https://github.com/filigrane-os): WhatsApp and Google Messages (SMS, MMS, RCS) in one
+light native application. Telegram, Signal, Matrix and Discord are not written yet ([docs/plan.md](docs/plan.md)).
 
 - **A daemon** (`fili-im daemon`) stays connected, keeps every message in a local SQLite database with full-text
   search, notifies new messages even with the window closed, and feeds the fili-bar's `messages` module.
@@ -10,7 +10,45 @@ Telegram, Signal, Matrix, Discord… in one light native application.
   capabilities, never special cases in the interface.
 - **A window** (Qt Quick) and a **CLI** are clients of the daemon.
 
-Status: 0.1.4, with the WhatsApp and Google Messages connectors. See [docs/plan.md](docs/plan.md).
+## Features
+
+**Conversations**
+- One inbox: All or Unread, accounts to add, link and remove; the sidebar folds to a rail.
+- Conversations in tabs, back and forward (Alt+arrows), Go to Conversation, the last platform used for a person remembered.
+- Search in one conversation or in all of them.
+- Bubbles or text view; pick several messages and copy them.
+- Groups, history sync, mute, archive, online status (online, away, busy, offline).
+- Profile pictures, contact cards, names from Rolodex.
+
+**Messages**
+- Delivery and read checks, typing indicator, private reading (Ctrl+Shift+P: read without telling).
+- Replies (a click on the quote jumps to it), reactions, edits, delete for everyone (WhatsApp).
+- One draft per conversation; Enter adds a line, Shift+Enter sends. Nothing is sent by itself.
+- Files, voice messages recorded and played.
+- Video in the bubble, Quick Look, PDF page preview, save to Downloads, link previews (YouTube through `yt-dlp`).
+
+**With the other applications**
+- Share target: Casier, Épreuve, Agenda, Rolodex… hand files to a conversation (`fili-im open CHAT --file PATH`), you send.
+- *Message* from a Rolodex card; people known here feed the address book.
+- The `messages` module of the fili-bar: unread conversations and a reply, voice included; a click on a notification opens it.
+
+**Command line** (`--json` for scripts and the assistant): `daemon`, `add`, `pair`, `chats [--find]`, `send [--file]`,
+`search`, `watch`, `open`, `contacts`. Service restart from the menu.
+
+## On the Filigrane desktop
+
+- The whole menu of the window, shortcuts included, in the global menu of the fili-bar.
+- **`ctl`**: `fili-im ctl …` drives the open window with named commands, listed in `shell/ctl/` (`fili-api show fili-im`) and
+  checked against the code by the CI. Scripts and the assistant call a command by its name instead of reading screenshots or
+  simulating keystrokes: faster, more reliable, and far fewer tokens.
+- **Lia** (optional): the button of the header, "Ask Lia…" in the menu or Mod+Ctrl+Y opens a session scoped to this
+  application, which already knows its commands.
+- Named themes, light, dark and accent followed live; header and status bar can be hidden; window buttons, window actions
+  panel and Minimize.
+- Debug panel (Ctrl+Shift+L) and log; a real bug becomes an incident (nothing is reported without your agreement).
+- About card, French translation, optional settings in `~/.config/filigrane/fili-im.toml`.
+
+## Weight
 
 | Version | Daemon | Connectors | Window |
 |---|---|---|---|
