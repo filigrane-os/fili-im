@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.0
+
+- Messages panel of the fili-bar: reply without opening the window, voice messages included; a clicked notification
+  opens the panel on its conversation.
+
 ## 0.12.0
 
 - Received PDFs show their pages: the top of the first one in the bubble (with the number of pages), all of them in
