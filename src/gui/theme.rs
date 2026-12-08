@@ -1,7 +1,7 @@
 // Theme of the window. The theme is read by the kit (fili_ui::theme): ~/.config/filigrane/fili-im.toml over the
 // shared theme.toml over the theme in use ([theme] base) over the reference.
 use fili_ui::theme as kit;
-use std::{path::PathBuf};
+use std::path::PathBuf;
 
 const APP: &str = "fili-im";
 

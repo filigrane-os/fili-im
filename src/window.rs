@@ -44,7 +44,14 @@ fn on_path(program: &str) -> bool {
 pub fn run(name: &str) -> bool {
     if name == "minimize" {
         // niri has no minimize: `fili-window` puts the window aside and the taskbar brings it back
-        return available() && Command::new("fili-window").arg("minimize").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().is_ok();
+        return available()
+            && Command::new("fili-window")
+                .arg("minimize")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .is_ok();
     }
     if !ACTIONS.contains(&name) || !available() {
         return false;
@@ -253,6 +260,14 @@ fn percent_decode(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_bar_panel_calls_fili_im_by_name() {
+        // fili-im is a package (/usr/bin): ~/.local/bin/fili-im (FiliTheme.bin) only exists on a development machine
+        let qml =
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/shell/fili-bar/messages/MessagesPanel.qml")).unwrap();
+        assert!(!qml.contains("FiliTheme.bin + \"/fili-im"), "MessagesPanel.qml calls fili-im through FiliTheme.bin");
+    }
 
     #[test]
     fn the_last_used_handler_window_is_picked() {

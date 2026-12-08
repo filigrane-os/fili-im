@@ -12,7 +12,7 @@ import qs
 ColumnLayout {
     id: view
     spacing: FiliTheme.space1
-    readonly property string cmd: FiliTheme.bin + "/fili-im"
+    readonly property string cmd: FiliTheme.tool("fili-im")
     property var chats: []
     property var accounts: []
     // Open conversation (peek), its last messages, and a notice (an error, or "Sent")
