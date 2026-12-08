@@ -395,7 +395,9 @@ ApplicationWindow {
             openChat(a.chat);
             // A person with several conversations: the message goes to the one that was chosen
             if (grouped && scope !== a.chat) setScope(a.chat);
-            conversation.attach([a.path]);
+            if (a.message) conversation.revealWhenLoaded(a.message);
+            else if (a.path === "") conversation.pickFiles();
+            else conversation.attach([a.path]);
         }
     }
 
@@ -485,12 +487,22 @@ ApplicationWindow {
                 // A conversation of a person who has several: its own platform view (a notification of that platform)
                 const id = parseInt(name.slice(10));
                 win.openChat(id);
-                if (win.grouped && win.scope !== id && id !== win.current) win.setScope(id);
+                if (win.grouped && win.scope !== id && (win.scope !== 0 || id !== win.current)) win.setScope(id);
                 win.raise(); win.requestActivate();
             }
             else if (name.startsWith("attach:")) {
                 const cut = name.indexOf(":", 7);
                 win.toAttach.push({ chat: parseInt(name.slice(7, cut)), path: name.slice(cut + 1) });
+                win.attachPending();
+            }
+            else if (name.startsWith("reveal:")) {
+                const [chat, message] = name.slice(7).split(":").map(n => parseInt(n));
+                win.toAttach.push({ chat: chat, message: message });
+                win.attachPending();
+                win.raise(); win.requestActivate();
+            }
+            else if (name.startsWith("pick:")) {
+                win.toAttach.push({ chat: parseInt(name.slice(5)), path: "" });
                 win.attachPending();
             }
             else if (name === "about") aboutCard.show();

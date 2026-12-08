@@ -69,15 +69,19 @@ impl Notifier {
         if !self.enabled {
             return;
         }
-        let (title, body) = match self.verdict(Instant::now()) {
-            Verdict::Show => (title.to_string(), clip(body)),
-            Verdict::Summary => ("Conversations".to_string(), "More new messages".to_string()),
+        // x-fili-panel: the fili-bar shows the bubble under its Messages module and opens that panel, on the
+        // conversation named by the argument, instead of the window
+        let (title, body, panel_arg) = match self.verdict(Instant::now()) {
+            Verdict::Show => (title.to_string(), clip(body), chat.to_string()),
+            Verdict::Summary => ("Conversations".to_string(), "More new messages".to_string(), String::new()),
             Verdict::Quiet => return,
         };
         tokio::spawn(async move {
             let output = tokio::process::Command::new("notify-send")
                 .args(["--app-name=Conversations", "--icon=fili-im", "--category=im.received", "--expire-time=8000"])
                 .arg(format!("--hint=string:x-canonical-private-synchronous:fili-im-chat-{chat}"))
+                .arg("--hint=string:x-fili-panel:messages")
+                .arg(format!("--hint=string:x-fili-panel-arg:{panel_arg}"))
                 .args([
                     "--action=default=Open",
                     "--action=reply=Reply",

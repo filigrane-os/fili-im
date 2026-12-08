@@ -46,7 +46,7 @@ fn now() -> i64 {
 fn capabilities() -> Capabilities {
     Capabilities {
         pairing: vec!["qr".into(), "code".into()],
-        message_kinds: vec!["text".into(), "voice".into(), "file".into()],
+        message_kinds: ["text", "voice", "audio", "image", "video", "file"].map(String::from).to_vec(),
         edit: Some(Limit { window_s: Some(900) }),
         delete: Some(Limit::default()),
         reactions: Reactions::OnePerUser,
