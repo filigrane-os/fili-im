@@ -1,5 +1,7 @@
 # Conversations (fili-im)
 
+<p align="center"><img src="docs/screenshot.png" alt="Conversations: a family chat" width="820"></p>
+
 Instant messaging for [Filigrane](https://github.com/filigrane-os): WhatsApp and Google Messages (SMS, MMS, RCS) in one
 light native application. Telegram, Signal, Matrix and Discord are not written yet ([docs/plan.md](docs/plan.md)).
 
