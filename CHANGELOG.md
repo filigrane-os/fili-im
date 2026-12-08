@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.1
+
+- The Messages panel of the bar calls fili-im by name: it found no chats on an installed system, where fili-im is a package in /usr/bin
+
 ## 0.13.0
 
 - Messages panel of the fili-bar: reply without opening the window, voice messages included; a clicked notification
