@@ -69,6 +69,19 @@ enum Cmd {
         #[arg(long = "file", value_name = "FILE")]
         files: Vec<std::path::PathBuf>,
     },
+    /// The file of a message, downloaded if needed: prints its path (--json adds the length of a voice message)
+    Media {
+        message: i64,
+        /// A still picture of a video instead of the video (nothing is downloaded)
+        #[arg(long)]
+        still: bool,
+        /// Ask the phone again for a file the server no longer has
+        #[arg(long)]
+        retry: bool,
+    },
+    /// Record a voice message for a conversation. Records until a line is read on standard input: "send" sends it,
+    /// anything else (or the end of the input) drops it
+    Voice { chat: i64 },
     /// Mark a conversation read here
     Read {
         chat: i64,
@@ -92,6 +105,12 @@ enum Cmd {
         chat: Option<i64>,
         #[arg(long = "file", value_name = "FILE", requires = "chat")]
         files: Vec<std::path::PathBuf>,
+        /// Show the file chooser of the conversation
+        #[arg(long, requires = "chat", conflicts_with = "files")]
+        pick: bool,
+        /// Go to this message of the conversation
+        #[arg(long, value_name = "ID", requires = "chat", conflicts_with_all = ["files", "pick"])]
+        message: Option<i64>,
     },
     /// Print the daemon's events as they come (JSON lines)
     Watch,
@@ -212,13 +231,21 @@ fn account_line(a: &Value) -> String {
 }
 
 fn run(cli: Cli) -> Result<()> {
-    if let Some(Cmd::Open { chat, files }) = &cli.command {
+    if let Some(Cmd::Open { chat, files, pick, message }) = &cli.command {
         // No daemon needed: this only drives the window
+        if let Some(chat) = chat.filter(|_| *pick) {
+            return fili_im::ctl::pick(chat).map_err(anyhow::Error::msg);
+        }
         if let Some(chat) = chat.filter(|_| !files.is_empty()) {
             let files = regular_files(files)?;
             return fili_im::ctl::attach(chat, &files).map_err(anyhow::Error::msg);
         }
+        if let (Some(chat), Some(message)) = (*chat, *message) {
+            return fili_im::ctl::reveal(chat, message).map_err(anyhow::Error::msg);
+        }
         fili_im::ctl::show_window(&chat.map(|c| vec![format!("open-chat:{c}")]).unwrap_or_default());
+        // The compositor does not let a window raise itself: ask it
+        fili_im::ctl::focus_existing();
         return Ok(());
     }
     if let Some(Cmd::Contacts) = cli.command {
@@ -371,6 +398,36 @@ fn run(cli: Cli) -> Result<()> {
                 Some(t) => format!("Sent to {t} ({chat})"),
                 None => format!("Sent to conversation {chat}"),
             });
+        }
+        Cmd::Media { message, still, retry } => {
+            let method = if still { "media.thumb" } else { "media.fetch" };
+            let mut file = client.call(method, json!({"message": message, "retry": retry}))?;
+            if !still && let Some(seconds) = file["path"].as_str().and_then(|p| fili_im::voice::seconds(p.as_ref())) {
+                file["seconds"] = json!(seconds);
+            }
+            print(j, &file, |f| f["path"].as_str().unwrap_or("").to_string());
+        }
+        Cmd::Voice { chat } => {
+            let path = fili_im::voice::new_path();
+            let recording = fili_im::voice::start(&path)
+                .ok_or_else(|| anyhow::anyhow!("the microphone cannot be recorded (pw-record and opusenc are needed)"))?;
+            let started = std::time::Instant::now();
+            let mut line = String::new();
+            let _ = std::io::stdin().read_line(&mut line);
+            let long_enough = started.elapsed() >= std::time::Duration::from_millis(700);
+            let complete = recording.stop();
+            let result = if line.trim() == "send" && long_enough {
+                if complete {
+                    let media = json!({"path": path, "kind": "voice", "mime": "audio/ogg; codecs=opus"});
+                    client.call("send", json!({"chat": chat, "text": "", "media": media})).map(|_| ())
+                } else {
+                    Err(anyhow::anyhow!("the recording failed"))
+                }
+            } else {
+                Ok(())
+            };
+            fili_im::voice::discard(&path);
+            result?;
         }
         Cmd::Read { chat, receipt } => {
             let result = client.call("mark_read", json!({"chat": chat, "receipt": receipt}))?;

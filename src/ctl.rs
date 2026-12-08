@@ -80,6 +80,22 @@ pub fn attach(chat: i64, files: &[PathBuf]) -> Result<(), String> {
     Ok(())
 }
 
+/// Shows the file chooser of a conversation, starting the window when there is none.
+pub fn pick(chat: i64) -> Result<(), String> {
+    show_window(&[]);
+    request(None, &format!("pick\t{chat}\n"))?;
+    focus_existing();
+    Ok(())
+}
+
+/// Shows one message of a conversation, starting the window when there is none.
+pub fn reveal(chat: i64, message: i64) -> Result<(), String> {
+    show_window(&[]);
+    request(None, &format!("reveal\t{chat}\t{message}\n"))?;
+    focus_existing();
+    Ok(())
+}
+
 fn dir() -> Option<PathBuf> {
     let dir = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?).join("fili-im").join("windows");
     fs::create_dir_all(&dir).ok()?;
@@ -94,6 +110,19 @@ fn answer(request: &str) -> (String, Option<String>) {
         return match attachment(name) {
             Some(command) => ("{\"ok\":true}".into(), Some(command)),
             None => ("{\"ok\":false,\"error\":\"not a file or not a conversation\"}".into(), None),
+        };
+    }
+    if verb == "pick" {
+        return match is_open_chat(&format!("open-chat:{name}")) {
+            true => ("{\"ok\":true}".into(), Some(format!("pick:{name}"))),
+            false => ("{\"ok\":false,\"error\":\"not a conversation\"}".into(), None),
+        };
+    }
+    if verb == "reveal" {
+        let number = |n: &str| !n.is_empty() && n.len() < 12 && n.bytes().all(|b| b.is_ascii_digit());
+        return match name.split_once('\t').filter(|(chat, message)| number(chat) && number(message)) {
+            Some((chat, message)) => ("{\"ok\":true}".into(), Some(format!("reveal:{chat}:{message}"))),
+            None => ("{\"ok\":false,\"error\":\"not a message\"}".into(), None),
         };
     }
     if verb == "action" && (ACTIONS.contains(&name) || is_open_chat(name)) {
@@ -251,6 +280,11 @@ mod tests {
         assert_eq!(answer(&format!("attach\tx\t{path}\n")).1, None);
         assert_eq!(answer("attach\t7\tCargo.toml\n").1, None, "absolute paths only");
         assert_eq!(answer("attach\t7\t/\n").1, None, "files only");
+        assert_eq!(answer("pick\t7\n").1.as_deref(), Some("pick:7"));
+        assert_eq!(answer("pick\tx\n").1, None);
+        assert_eq!(answer("reveal\t7\t4210\n").1.as_deref(), Some("reveal:7:4210"));
+        assert_eq!(answer("reveal\t7\n").1, None);
+        assert_eq!(answer("reveal\t7\t-1\n").1, None);
         assert_eq!(answer(&format!("action\tattach:7:{path}\n")).1, None, "not an action");
         fs::remove_file(file).unwrap();
     }

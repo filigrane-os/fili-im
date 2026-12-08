@@ -98,10 +98,12 @@ Rectangle {
         const show = () => {
             const at = messages.findIndex(m => m.id === id);
             if (at < 0) return;
+            list_.holding = true;
             list_.follow = false;
             list_.settling = false;
             list_.positionViewAtIndex(at, ListView.Center);
-            Qt.callLater(() => list_.positionViewAtIndex(at, ListView.Center));   // once the delegates around it have their real heights
+            hold.wanted = id;
+            hold.restart();
             highlightId = id;
             flash.restart();
         };
@@ -112,6 +114,25 @@ Rectangle {
         };
         reveal();
     }
+    // Asked while the conversation is being read: done once its messages are there
+    property int pendingReveal: 0
+    function revealWhenLoaded(id) {
+        if (loading) pendingReveal = id;
+        else revealMessage(id);
+    }
+    // The delegates around a revealed message get their real heights after the jump: centre on it again, and keep any
+    // "stay at the end" still queued from taking the view back meanwhile
+    Timer {
+        id: hold
+        property int wanted: 0
+        interval: 300
+        onTriggered: {
+            const at = view.messages.findIndex(m => m.id === wanted);
+            if (list_.holding && at >= 0) list_.positionViewAtIndex(at, ListView.Center);
+            list_.holding = false;
+            list_.follow = list_.atYEnd;
+        }
+    }
     Timer { id: settle; interval: 5000; onTriggered: { list_.settling = false; if (list_.follow) list_.toEnd(); } }
     Timer { id: flash; interval: 2200; onTriggered: view.highlightId = 0 }
     Timer { id: findDelay; interval: 250; onTriggered: view.runFind() }
@@ -119,6 +140,8 @@ Rectangle {
     function sortMessages(list) { return list.sort((a, b) => (a.timestamp - b.timestamp) || (a.id - b.id)); }
 
     function toLatest() {
+        list_.holding = false;
+        hold.stop();
         list_.follow = true;
         // The model is replaced on every change: the delegates are rebuilt with estimated heights, and the position
         // would be lost on the way. Stay at the end until the user scrolls (or a few seconds pass).
@@ -143,7 +166,12 @@ Rectangle {
             if (id !== win.current || scope !== win.scope) return;
             messages = sortMessages(acc);
             more = anyMore;
-            toLatest();
+            if (pendingReveal) {
+                const id = pendingReveal;
+                pendingReveal = 0;
+                unseen = 0;
+                revealMessage(id);
+            } else toLatest();
         };
         // Every conversation of the person is read and mixed by date
         ids.forEach(cid => win.rpc("messages.list", { chat: cid, limit: 60 }, list => {
@@ -209,6 +237,7 @@ Rectangle {
             if (!messages[i].deleted && (messages[i].media || quickLookCard.linkItem(messages[i]))) { win.quickLook(messages[i].id); return; }
     }
     function toggleRecording() { composer.toggleRecording(); }
+    function pickFiles() { composer.pickFiles(); }
     function replyToLast() {
         for (let i = messages.length - 1; i >= 0; i--) if (!messages[i].from_me && !messages[i].deleted) { win.replyTo = messages[i]; break; }
         composer.focusInput();
@@ -409,20 +438,22 @@ Rectangle {
         spacing: 2
         KineticScroll { id: kinetic }
         // The first touch of the user ends the "stay at the end" of a freshly opened conversation
-        Connections { target: kinetic; function onWheel() { list_.settling = false; } }
-        onMovementStarted: settling = false
+        Connections { target: kinetic; function onWheel() { list_.settling = false; list_.holding = false; } }
+        onMovementStarted: { settling = false; holding = false; }
         onAtYEndChanged: if (atYEnd) view.unseen = 0
         // The view stays at the bottom while the composer grows (long text, reply bar, files) or messages come in,
         // as long as it was at the bottom: `follow` changes only when the content moves (the user scrolls)
         // positionViewAtEnd() stops short of the bottom margin (the last bubble then touches the composer and the view
         // is not "at the end"): go to the real end, margin included
+        property bool holding: false    // on a revealed message
         function toEnd() {
+            if (holding) return;
             positionViewAtEnd();
             contentY = Math.max(originY, originY + contentHeight - height + bottomMargin);
         }
         property bool follow: true
         property bool settling: false   // just after a conversation opens: the end is kept whatever the estimated heights do
-        onContentYChanged: if (!settling) follow = atYEnd
+        onContentYChanged: if (!settling && !holding) follow = atYEnd
         onHeightChanged: if (follow) toEnd()
         onContentHeightChanged: if (follow || settling) Qt.callLater(toEnd)
         header: Item {

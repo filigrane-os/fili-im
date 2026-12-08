@@ -1,4 +1,4 @@
-// The composer: Enter makes a new line, Shift+Enter sends, Up edits the last message (when the platform allows it),
+// The composer: Enter makes a new line, Ctrl+Enter sends, Up edits the last message (when the platform allows it),
 // Esc drops the reply or the edit.
 import QtQuick
 import QtQuick.Controls.Basic
@@ -66,6 +66,7 @@ Rectangle {
     Shortcut { sequence: "Ctrl+Shift+R"; enabled: c.visible && side.canVoice; onActivated: c.toggleRecording() }
 
     function focusInput() { input.forceActiveFocus(); }
+    function pickFiles() { if (editing === null) picker.open(); }
     function startEdit(m) { editing = m; win.replyTo = null; input.text = m.text.plain; input.forceActiveFocus(); input.cursorPosition = input.length; }
     function cancel() { editing = null; win.replyTo = null; }
     function addFiles(urls) { addPaths(Array.from(urls, u => decodeURIComponent(String(u).replace(/^file:\/\//, "")))); }
@@ -184,7 +185,7 @@ Rectangle {
         id: target
         visible: c.choosing && c.chat !== null && !c.recording
         z: 3
-        anchors { right: field.right; rightMargin: FiliTheme.space1; bottom: field.bottom; bottomMargin: 4 }
+        anchors { right: side.left; rightMargin: 2; bottom: field.bottom; bottomMargin: 4 }
         width: visible ? 46 : 0
         height: 24
         radius: FiliTheme.radiusControl
@@ -199,21 +200,31 @@ Rectangle {
         MouseArea { id: targetArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { const p = target.mapToItem(c, 0, 0); c.platformMenu(p.x, p.y); } }
         ToolTip { visible: targetArea.containsMouse; delay: 600; text: Conversations.tr("Send on…") }
     }
-    // Send (something is written) or record a voice message (nothing is)
+    // Send, always there (greyed while there is nothing to send)
+    FiliIconButton {
+        id: sendButton
+        visible: !c.recording
+        anchors { right: parent.right; rightMargin: FiliTheme.margin - FiliTheme.space1; bottom: parent.bottom; bottomMargin: FiliTheme.space2 + 4 }
+        name: "send"
+        tip: Conversations.tr("Send") + " (Ctrl+Enter)"
+        enabledState: input.text.trim() !== "" || c.files.length > 0
+        onClicked: c.submit()
+    }
+    // The microphone sits inside the field, at its right end: write here, or speak
     FiliIconButton {
         id: side
         visible: !c.recording
-        anchors { right: parent.right; rightMargin: FiliTheme.margin - FiliTheme.space1; bottom: parent.bottom; bottomMargin: FiliTheme.space2 + 4 }
-        readonly property bool hasContent: input.text.trim() !== "" || c.files.length > 0
+        z: 3
+        anchors { right: field.right; rightMargin: 2; bottom: field.bottom; bottomMargin: (32 - height) / 2 }
         readonly property bool canVoice: c.editing === null && !!(c.caps && c.caps.message_kinds && c.caps.message_kinds.indexOf("voice") >= 0)
-        name: hasContent ? "send" : "mic"
-        tip: hasContent ? Conversations.tr("Send") : Conversations.tr("Record a voice message")
-        enabledState: !!(hasContent || canVoice)
-        onClicked: hasContent ? c.submit() : c.startRecording()
+        name: "mic"
+        tip: Conversations.tr("Record a voice message")
+        enabledState: canVoice
+        onClicked: c.startRecording()
     }
     Rectangle {
         id: field
-        anchors { left: attach.right; right: side.left; bottom: parent.bottom; leftMargin: FiliTheme.space1; rightMargin: FiliTheme.space1; bottomMargin: FiliTheme.space2 }
+        anchors { left: attach.right; right: sendButton.left; bottom: parent.bottom; leftMargin: FiliTheme.space1; rightMargin: FiliTheme.space1; bottomMargin: FiliTheme.space2 }
         height: inputFlick.height
         radius: FiliTheme.radiusControl
         color: FiliTheme.surface
@@ -282,7 +293,7 @@ Rectangle {
             height: Math.max(implicitHeight, inputFlick.height)
             onCursorRectangleChanged: inputFlick.ensureVisible(cursorRectangle)
             leftPadding: FiliTheme.space2
-            rightPadding: c.choosing ? 52 : FiliTheme.space2
+            rightPadding: side.width + FiliTheme.space1 + (c.choosing ? 48 : 0)
             topPadding: 7
             bottomPadding: 7
             wrapMode: TextArea.Wrap
@@ -300,7 +311,7 @@ Rectangle {
                     if (pasted.length > 0) { c.addFiles(pasted); e.accepted = true; return; }
                 }
                 if (e.key === Qt.Key_Space && text === "" && e.modifiers === Qt.NoModifier && c.quickLookReady) { c.quickLook(); e.accepted = true; return; }
-                if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter) && (e.modifiers & Qt.ShiftModifier)) { c.submit(); e.accepted = true; }
+                if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter) && (e.modifiers & Qt.ControlModifier)) { c.submit(); e.accepted = true; }
                 else if (e.key === Qt.Key_Escape) { c.cancel(); e.accepted = true; }
                 else if (e.key === Qt.Key_Up && text === "" && c.lastMine && c.caps && c.caps.edit) { c.startEdit(c.lastMine); e.accepted = true; }
             }
