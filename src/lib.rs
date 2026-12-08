@@ -13,6 +13,7 @@ pub mod protocol;
 pub mod rolodex;
 pub mod save;
 pub mod store;
+pub mod voice;
 pub mod window;
 pub mod window_parts;
 #[cfg(feature = "gui")]

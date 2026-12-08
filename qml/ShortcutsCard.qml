@@ -21,7 +21,7 @@ FiliShortcutsCard {
         ] },
         { title: Conversations.tr("Writing"), rows: [
             ["Ctrl+L", Conversations.tr("Write a message")],
-            ["Shift+Enter  Enter", Conversations.tr("Send, new line")],
+            ["Ctrl+Enter  Enter", Conversations.tr("Send, new line")],
             ["↑", Conversations.tr("Edit your last message (empty field)")],
             ["Ctrl+Shift+U", Conversations.tr("Send files")],
             ["Ctrl+V", Conversations.tr("Paste a picture or files")],

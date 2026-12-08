@@ -305,8 +305,8 @@ impl cxx_qt::Initialize for Conversations {
     }
 }
 
-/// The recording in progress: the capture, the encoder, the file.
-static VOICE: std::sync::Mutex<Option<(std::process::Child, std::process::Child, String)>> = std::sync::Mutex::new(None);
+/// The recording in progress.
+static VOICE: std::sync::Mutex<Option<crate::voice::Recording>> = std::sync::Mutex::new(None);
 
 impl qobject::Conversations {
     pub fn theme_json(&self) -> QString {
@@ -326,68 +326,30 @@ impl qobject::Conversations {
     }
 
     pub fn start_voice(self: Pin<&mut Self>, path: &QString) -> bool {
-        use std::process::{Command, Stdio};
-        let path = path.to_string();
         let mut slot = VOICE.lock().unwrap();
         if slot.is_some() {
             return false;
         }
-        let Ok(mut capture) = Command::new("pw-record")
-            .args(["--rate", "48000", "--channels", "1", "--format", "s16", "-"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-        else {
-            return false;
-        };
-        let Some(pipe) = capture.stdout.take() else { return false };
-        let encoder = Command::new("opusenc")
-            .args(["--raw", "--raw-rate", "48000", "--raw-chan", "1", "--raw-bits", "16", "--quiet", "--bitrate", "32", "-"])
-            .arg(&path)
-            .stdin(Stdio::from(pipe))
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
-        let Ok(encoder) = encoder else {
-            let _ = capture.kill();
-            let _ = capture.wait();
-            return false;
-        };
-        *slot = Some((capture, encoder, path));
-        true
+        *slot = crate::voice::start(std::path::Path::new(&path.to_string()));
+        slot.is_some()
     }
 
     pub fn stop_voice(self: Pin<&mut Self>) {
-        let Some((mut capture, mut encoder, path)) = VOICE.lock().unwrap().take() else { return };
+        let Some(recording) = VOICE.lock().unwrap().take() else { return };
         let qt = self.qt_thread();
-        // The capture ends (SIGTERM), the encoder sees the end of its input and finishes the file
-        // SAFETY: signalling a child process this function owns.
-        unsafe { libc::kill(capture.id() as i32, libc::SIGTERM) };
         std::thread::spawn(move || {
-            let _ = capture.wait();
-            let ok = encoder.wait().map(|s| s.success()).unwrap_or(false);
+            let path = recording.path.display().to_string();
+            let ok = recording.stop();
             let _ = qt.queue(move |c| c.voice_finished(&QString::from(path.as_str()), ok));
         });
     }
 
     pub fn voice_path(&self) -> QString {
-        let dir = crate::paths::runtime_dir();
-        let _ = crate::paths::private_dir(&dir);
-        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
-        QString::from(dir.join(format!("voice-{stamp}.ogg")).display().to_string().as_str())
+        QString::from(crate::voice::new_path().display().to_string().as_str())
     }
 
-    /// Only the recordings made here are removed (`voice-*.ogg` in the runtime directory).
     pub fn discard_voice(&self, path: &QString) {
-        let path = std::path::PathBuf::from(path.to_string());
-        let ours = path.parent() == Some(crate::paths::runtime_dir().as_path())
-            && path
-                .file_name()
-                .is_some_and(|n| n.to_string_lossy().starts_with("voice-") && n.to_string_lossy().ends_with(".ogg"));
-        if ours {
-            let _ = std::fs::remove_file(path);
-        }
+        crate::voice::discard(std::path::Path::new(&path.to_string()));
     }
 
     pub fn preview_link(self: Pin<&mut Self>, url: &QString) -> i32 {
