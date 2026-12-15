@@ -1,0 +1,3 @@
+allow = "all"
+why = "Sends and receives your messages and loads link previews."
+why_fr = "Envoie et reçoit vos messages et charge les aperçus de liens."
