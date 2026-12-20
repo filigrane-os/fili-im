@@ -166,6 +166,9 @@ One stable id per person on the platform (WhatsApp maps phone-number ids and LID
 ```
 
 - `live: true`: just arrived; it may be notified. History (`history.batch`, or `live: false`) is never notified.
+- A connector catches up after a disconnection (reconnect, resume, stall): messages it fetches that arrived while it
+  was running but were never sent to the daemon go out as `live: true`. The daemon notifies and counts a message only
+  the first time it stores it, so sending one again is harmless.
 - `sender` is a contact id, absent when `from_me`. `kind` is one of the message kinds; unknown kinds are shown as
   "Unsupported message" with their `text` if any.
 - `media.ref` is opaque, passed back to `fetch_media`.

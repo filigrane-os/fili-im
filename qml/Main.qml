@@ -378,6 +378,8 @@ ApplicationWindow {
             pairDialog.show(e);
         } else if (e.event === "history") {
             operation = e.progress !== undefined && e.progress < 1 ? Conversations.tr("Loading history…") : "";
+            // Messages caught up after a disconnection, in the open conversation
+            if ((e.chats || []).some(id => scopeIds().includes(id))) conversation.refresh();
         } else if (e.event === "account.error") {
             notice = e.message;
         } else if (e.event === "resync") {

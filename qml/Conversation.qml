@@ -202,6 +202,18 @@ Rectangle {
             done();
         }, done));
     }
+    // Messages the daemon got late (a catch-up after a disconnection): the newest ones it has that the view does not
+    // show yet are put in place, without reloading (the scroll position stays)
+    function refresh() {
+        if (!win.current || loading) return;
+        const id = win.current, scope = win.scope;
+        win.scopeIds().forEach(cid => win.rpc("messages.list", { chat: cid, limit: 60 }, list => {
+            if (id !== win.current || scope !== win.scope) return;
+            // Not before the oldest message shown: older pages come by scrolling up
+            const oldest = messages.length ? messages[0].timestamp : 0;
+            for (const m of list) if (m.timestamp >= oldest && !messages.some(x => x.id === m.id)) apply(m);
+        }));
+    }
     function apply(m) {
         // At the bottom, or close to it (a preview or picture may still be growing under the last message), or the
         // user's own new message: the view goes to the very end
