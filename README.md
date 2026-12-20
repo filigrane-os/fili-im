@@ -54,6 +54,7 @@ light native application. Telegram, Signal, Matrix and Discord are not written y
 
 | Version | Daemon | Connectors | Window |
 |---|---|---|---|
+| 0.13.2 | 35 MB RAM, 0 % CPU idle | WhatsApp 27 MB, Google Messages 19 MB | 260 MB after 47 minutes open, 0 % CPU idle |
 | 0.5.0 | 30 MB RAM, 0 % CPU idle | WhatsApp 24 MB, Google Messages 20 MB | 137 MB just after opening, 0 % CPU idle |
 | 0.4.2 | 27 MB RAM, 0 % CPU idle | WhatsApp 23 MB, Google Messages 19 MB | as 0.4.1 (one QML change) |
 | 0.4.1 | 27 MB RAM, 0 % CPU idle | WhatsApp 23 MB, Google Messages 19 MB | 139 MB just after opening |
