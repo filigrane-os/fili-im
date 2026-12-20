@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.2
+
+- Messages missed while a connection was down arrive: Google Messages catches up when its connection recovers, the phone
+  comes back or the link went quiet (and every 15 minutes), WhatsApp reconnects within 10 seconds and notices a dead
+  connection after a suspend in 70 seconds instead of 3 minutes. The open conversation and the bar show the caught-up
+  messages without reloading.
+
 ## 0.13.1
 
 - The Messages panel of the bar calls fili-im by name: it found no chats on an installed system, where fili-im is a package in /usr/bin
