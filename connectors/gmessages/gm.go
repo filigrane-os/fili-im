@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -39,12 +40,27 @@ type Connector struct {
 	log  zerolog.Logger
 	path string // auth.json
 
-	mu       sync.Mutex
-	client   *libgm.Client
-	auth     *libgm.AuthData
-	pairing  context.CancelFunc // set while a QR pairing runs
-	syncedAt string             // session id of the last sync
-	syncing  bool
+	mu      sync.Mutex
+	client  *libgm.Client
+	auth    *libgm.AuthData
+	pairing context.CancelFunc // set while a QR pairing runs
+	stop    chan struct{}      // closed by Stop (ends the periodic catch-up)
+
+	// Catching up (resync.go), under mu.
+	session    string // session id the phone last said was active
+	synced     bool   // the first full sync is done
+	syncing    bool
+	syncAgain  bool // a catch-up was asked for while one ran
+	inactive   bool // the phone said this session was not the active one
+	noData     bool // libgm saw no data for a while
+	retry      *time.Timer
+	retryDelay time.Duration
+
+	lastData int64 // ms: when the phone last sent something
+	gapFrom  int64 // ms: the connection was in trouble since this (0: no known gap)
+
+	startedAt int64   // ms: messages newer than this were received while the connector runs
+	seen      seenLog // conversation id -> newest message timestamp given to the daemon
 
 	convs    sync.Map // conversation id -> *gmproto.Conversation
 	lastMsg  sync.Map // conversation id -> id of its latest message
@@ -59,7 +75,7 @@ func NewConnector(out *Out, dataDir string) (*Connector, error) {
 	if os.Getenv("FILI_IM_DEBUG") != "" {
 		log = log.Level(zerolog.InfoLevel)
 	}
-	c := &Connector{out: out, log: log, path: filepath.Join(dataDir, "auth.json")}
+	c := &Connector{out: out, log: log, path: filepath.Join(dataDir, "auth.json"), stop: make(chan struct{}), startedAt: time.Now().UnixMilli()}
 	if raw, err := os.ReadFile(c.path); err == nil {
 		var ad libgm.AuthData
 		if err := json.Unmarshal(raw, &ad); err == nil && ad.Mobile != nil {
@@ -105,6 +121,7 @@ func (c *Connector) Start() {
 	}
 	c.out.State("connecting", "", nil)
 	go c.connect()
+	go c.tick(c.stop)
 }
 
 func (c *Connector) connect() {
@@ -125,6 +142,14 @@ func (c *Connector) connect() {
 func (c *Connector) Stop() {
 	c.mu.Lock()
 	cli, cancel := c.client, c.pairing
+	select {
+	case <-c.stop:
+	default:
+		close(c.stop)
+	}
+	if c.retry != nil {
+		c.retry.Stop()
+	}
 	c.mu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -140,6 +165,7 @@ func (c *Connector) forget(detail string) {
 	c.mu.Lock()
 	cli := c.client
 	c.client, c.auth = nil, nil
+	c.synced, c.session = false, "" // a new pairing starts with a full sync
 	c.mu.Unlock()
 	if cli != nil {
 		cli.SetEventHandler(nil)
@@ -186,25 +212,35 @@ func (c *Connector) handle(raw any) {
 		c.log.Warn().Err(evt.Error).Msg("listen failed")
 		c.out.State("error", "The connection to Google Messages stopped", nil)
 	case *events.ListenTemporaryError:
+		c.markGap()
 		c.out.State("connecting", "", nil)
 	case *events.ListenRecovered:
+		// The long poll was down: what the phone pushed meanwhile may be lost.
 		c.out.State("connected", "", c.self())
+		c.catchUp("listen recovered")
 	case *events.PhoneNotResponding:
+		c.markGap()
 		c.out.State("phone_offline", "The phone is not answering (is it on and online?)", nil)
 	case *events.PhoneRespondingAgain:
 		c.out.State("connected", "", c.self())
+		c.catchUp("phone responding again")
+	case *events.NoDataReceived:
+		c.noDataReceived()
 	case *gmproto.UserAlertEvent:
 		c.alert(evt)
 	case *gmproto.Conversation:
 		c.conversation(evt)
+		c.dataArrived()
 	case *libgm.WrappedMessage:
-		c.message(evt.Message, !evt.IsOld)
+		c.message(evt.Message, evt.IsOld)
+		c.dataArrived()
 	case *gmproto.TypingData:
 		c.typing(evt)
 	}
 }
 
 func (c *Connector) alert(evt *gmproto.UserAlertEvent) {
+	c.noteData()
 	switch evt.GetAlertType() {
 	case gmproto.AlertType_BROWSER_ACTIVE:
 		c.out.State("connected", "", c.self())
@@ -212,24 +248,25 @@ func (c *Connector) alert(evt *gmproto.UserAlertEvent) {
 		if cli == nil {
 			return
 		}
-		session := cli.CurrentSessionID()
+		if c.browserActive(cli.CurrentSessionID()) {
+			c.requestSync("browser active")
+		}
+	case gmproto.AlertType_BROWSER_INACTIVE, gmproto.AlertType_BROWSER_INACTIVE_FROM_TIMEOUT, gmproto.AlertType_BROWSER_INACTIVE_FROM_INACTIVITY:
+		c.markGap()
 		c.mu.Lock()
-		again := c.syncedAt == session || c.syncing
-		if !again {
-			c.syncing, c.syncedAt = true, session
-		}
+		c.inactive = true
 		c.mu.Unlock()
-		if !again {
-			go c.sync(cli)
+		if evt.GetAlertType() == gmproto.AlertType_BROWSER_INACTIVE {
+			c.out.State("phone_offline", "Google Messages is open in another browser; open it here to use it again", nil)
 		}
-	case gmproto.AlertType_BROWSER_INACTIVE:
-		c.out.State("phone_offline", "Google Messages is open in another browser; open it here to use it again", nil)
-		// Take the session back (the user chose this computer by linking it).
+		// Take the session back (the user chose this computer by linking it); BROWSER_ACTIVE then catches up.
 		go func() {
 			if cli := c.cli(); cli != nil {
 				_ = cli.SetActiveSession(context.Background())
 			}
 		}()
+	case gmproto.AlertType_MOBILE_DATABASE_SYNC_COMPLETE:
+		c.catchUp("phone database synced")
 	}
 }
 
@@ -368,7 +405,7 @@ func (c *Connector) convert(m *gmproto.Message) (Message, bool) {
 	return msg, true
 }
 
-func (c *Connector) message(m *gmproto.Message, live bool) {
+func (c *Connector) message(m *gmproto.Message, isOld bool) {
 	if m.GetMessageStatus().GetStatus() == gmproto.MessageStatusType_MESSAGE_DELETED {
 		c.out.Event("message.delete", map[string]any{"chat": m.GetConversationID(), "id": m.GetMessageID()})
 		return
@@ -378,6 +415,8 @@ func (c *Connector) message(m *gmproto.Message, live bool) {
 		return
 	}
 	c.lastMsg.Store(msg.Chat, msg.ID)
+	live := c.liveMessage(msg, isOld)
+	c.seen.note(msg.Chat, msg.Timestamp)
 	c.out.Event("message.new", map[string]any{"live": live, "message": msg})
 	c.receipt(m, msg)
 	c.reactions(m, msg)
@@ -442,57 +481,16 @@ func (c *Connector) typing(t *gmproto.TypingData) {
 	}
 }
 
-// sync lists the conversations, then fetches the latest messages of each so the window is not empty.
-func (c *Connector) sync(cli *libgm.Client) {
-	defer func() {
-		c.mu.Lock()
-		c.syncing = false
-		c.mu.Unlock()
-	}()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
-	resp, err := cli.ListConversations(ctx, &gmproto.ListConversationsRequest{Count: syncChats, Folder: gmproto.ListConversationsRequest_INBOX})
-	if err != nil {
-		c.log.Warn().Err(err).Msg("listing conversations failed")
-		c.out.Event("error", map[string]any{"message": "Could not list the Google Messages conversations; will retry"})
-		c.mu.Lock()
-		c.syncedAt = ""
-		c.mu.Unlock()
-		return
-	}
-	convs := resp.GetConversations()
-	for _, conv := range convs {
-		c.conversation(conv)
-	}
-	c.out.State("connected", "", c.self())
-	total, done := len(convs), 0
-	var mu sync.Mutex
-	sem := make(chan struct{}, syncParallel)
-	var wg sync.WaitGroup
-	for _, conv := range convs {
-		wg.Add(1)
-		sem <- struct{}{}
-		go func(id string) {
-			defer wg.Done()
-			defer func() { <-sem }()
-			c.history(ctx, cli, id)
-			mu.Lock()
-			done++
-			n := done
-			mu.Unlock()
-			if n%10 == 0 || n == total {
-				c.out.Event("history.batch", map[string]any{"messages": []Message{}, "progress": map[string]any{"done": n, "total": total}})
-			}
-		}(conv.GetConversationID())
-	}
-	wg.Wait()
-}
-
-func (c *Connector) history(ctx context.Context, cli *libgm.Client, conv string) {
+// history fetches the recent messages of a conversation: the ones the daemon never got while the connector ran go out
+// as live messages (unless the conversation was read on the phone meanwhile: nothing to announce), the rest as
+// history. false when the phone did not answer.
+func (c *Connector) history(ctx context.Context, cli *libgm.Client, conv string, unread bool) bool {
+	// Taken before fetching: a live message arriving meanwhile must not turn the missed ones into history.
+	since := c.since(conv)
 	resp, err := cli.FetchMessages(ctx, conv, syncMessages, nil)
 	if err != nil {
 		c.log.Warn().Err(err).Msg("fetching messages failed")
-		return
+		return false
 	}
 	var batch []Message
 	var latest string
@@ -514,15 +512,24 @@ func (c *Connector) history(ctx context.Context, cli *libgm.Client, conv string)
 		c.lastMsg.Store(conv, latest)
 	}
 	sort.Slice(batch, func(i, j int) bool { return batch[i].Timestamp < batch[j].Timestamp })
-	if len(batch) > 0 {
-		c.out.Event("history.batch", map[string]any{"messages": batch})
+	if !unread {
+		since = math.MaxInt64
 	}
+	missed, older := splitCaughtUp(batch, since)
+	if len(older) > 0 {
+		c.out.Event("history.batch", map[string]any{"messages": older})
+	}
+	for _, msg := range missed {
+		c.out.Event("message.new", map[string]any{"live": true, "message": msg})
+	}
+	c.seen.note(conv, latestTS)
 	for _, m := range resp.GetMessages() {
 		if msg, ok := c.convert(m); ok {
 			c.receipt(m, msg)
 			c.reactions(m, msg)
 		}
 	}
+	return true
 }
 
 // ---- Commands from the daemon ----------------------------------------------------------------------------------

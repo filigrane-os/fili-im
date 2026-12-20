@@ -340,7 +340,7 @@ impl Daemon {
                     Ok(stored) => {
                         self.message_changed(stored.id);
                         self.chat_changed(stored.chat);
-                        if live && stored.new && !message.from_me {
+                        if should_announce(live, &stored, &message) {
                             self.announce(stored.chat, &message);
                         }
                         self.refresh_alerts();
@@ -355,10 +355,18 @@ impl Daemon {
                         let mut chats: Vec<i64> = stored.iter().map(|s| s.chat).collect();
                         chats.sort_unstable();
                         chats.dedup();
-                        for chat in chats {
+                        for &chat in &chats {
                             self.chat_changed(chat);
                         }
-                        self.broadcast(json!({"event": "history", "account": key, "count": stored.len(), "progress": progress}));
+                        // Conversations that got messages they did not have (a catch-up after a disconnection): an open
+                        // window shows them, and the bar's tooltip may change.
+                        let grew = grown_chats(&stored);
+                        if !grew.is_empty() {
+                            self.refresh_alerts();
+                        }
+                        self.broadcast(json!({
+                            "event": "history", "account": key, "count": stored.len(), "progress": progress, "chats": grew
+                        }));
                     }
                     Err(e) => log::warn!("{key}: history: {e:#}"),
                 }
@@ -587,5 +595,48 @@ async fn fill_names(daemon: Arc<Daemon>) {
             }
         }
         tokio::time::sleep(Duration::from_secs(600)).await;
+    }
+}
+
+/// A live incoming message is notified once: when it is first stored, or when a placeholder ("waiting for this
+/// message") gets its real content.
+fn should_announce(live: bool, stored: &crate::store::Stored, message: &crate::protocol::Message) -> bool {
+    live && !message.from_me && (stored.new || stored.revealed)
+}
+
+/// The conversations a history batch added messages to (sorted, once each).
+fn grown_chats(stored: &[crate::store::Stored]) -> Vec<i64> {
+    let mut chats: Vec<i64> = stored.iter().filter(|s| s.new).map(|s| s.chat).collect();
+    chats.sort_unstable();
+    chats.dedup();
+    chats
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::Stored;
+
+    fn message(from_me: bool) -> crate::protocol::Message {
+        serde_json::from_value(json!({"id": "m", "chat": "c", "from_me": from_me, "timestamp": 1, "kind": "text"})).unwrap()
+    }
+
+    #[test]
+    fn a_missed_message_caught_up_is_announced_once() {
+        let new = Stored { id: 1, chat: 1, new: true, revealed: false };
+        let known = Stored { id: 1, chat: 1, new: false, revealed: false };
+        let revealed = Stored { id: 1, chat: 1, new: false, revealed: true };
+        assert!(should_announce(true, &new, &message(false)));
+        assert!(!should_announce(true, &known, &message(false)), "a message the daemon had is not announced again");
+        assert!(should_announce(true, &revealed, &message(false)), "a placeholder that got its content is announced");
+        assert!(!should_announce(false, &new, &message(false)), "history is never announced");
+        assert!(!should_announce(true, &new, &message(true)), "nor the user's own messages");
+    }
+
+    #[test]
+    fn a_history_batch_names_the_conversations_it_added_to() {
+        let s = |chat, new| Stored { id: 0, chat, new, revealed: false };
+        assert_eq!(grown_chats(&[s(3, true), s(1, false), s(3, true), s(2, true)]), vec![2, 3]);
+        assert!(grown_chats(&[s(1, false)]).is_empty(), "a catch-up that found nothing new changes nothing");
     }
 }

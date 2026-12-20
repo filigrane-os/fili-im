@@ -31,7 +31,26 @@ import (
 const (
 	commandTimeout = 30 * time.Second
 	historyChunk   = 400
+	// maxReconnectErrors caps whatsmeow's reconnection back-off (2 s per failed attempt, without limit): after a long
+	// outage the next attempt would otherwise wait minutes once the network is back.
+	maxReconnectErrors = 5
 )
+
+func init() {
+	// A dead socket (after a suspend, a network change) is noticed by failed keepalives; whatsmeow waits 3 minutes of
+	// them before reconnecting, during which nothing arrives. Two or three missed keepalives are enough.
+	whatsmeow.KeepAliveMaxFailTime = 70 * time.Second
+}
+
+// capReconnect is whatsmeow's AutoReconnectHook: keep reconnecting, never waiting more than maxReconnectErrors*2 s.
+func capReconnect(cli *whatsmeow.Client) func(error) bool {
+	return func(error) bool {
+		if cli.AutoReconnectErrors > maxReconnectErrors {
+			cli.AutoReconnectErrors = maxReconnectErrors
+		}
+		return true
+	}
+}
 
 type Connector struct {
 	out       *Out
@@ -79,6 +98,7 @@ func (c *Connector) setClient(device *store.Device) {
 	client.EnableAutoReconnect = true
 	client.InitialAutoReconnect = true
 	client.AutomaticMessageRerequestFromPhone = true
+	client.AutoReconnectHook = capReconnect(client)
 	client.AddEventHandler(c.handle)
 	c.mu.Lock()
 	c.client = client

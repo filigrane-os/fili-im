@@ -129,6 +129,9 @@ pub struct Stored {
     pub id: i64,
     pub chat: i64,
     pub new: bool,
+    /// An incoming placeholder ("waiting for this message") got its real content: new to the user, worth notifying, but
+    /// already counted as unread.
+    pub revealed: bool,
 }
 
 pub struct Store {
@@ -447,7 +450,7 @@ impl Store {
                 .optional()?;
             if let Some(other) = taken {
                 self.conn.execute("DELETE FROM messages WHERE id = ?1", [id])?;
-                return Ok(Stored { id: other, chat, new: false });
+                return Ok(Stored { id: other, chat, new: false, revealed: false });
             }
             self.conn.execute(
                 "UPDATE messages SET native_id = ?2, ts = ?3,
@@ -455,20 +458,25 @@ impl Store {
                  WHERE id = ?1",
                 params![id, m.id, m.timestamp],
             )?;
-            return Ok(Stored { id, chat, new: false });
+            return Ok(Stored { id, chat, new: false, revealed: false });
         }
-        let existing: Option<i64> = self
+        let existing: Option<(i64, String, bool, bool)> = self
             .conn
-            .query_row("SELECT id FROM messages WHERE chat = ?1 AND native_id = ?2", params![chat, m.id], |r| r.get(0))
+            .query_row(
+                "SELECT id, kind, from_me, deleted FROM messages WHERE chat = ?1 AND native_id = ?2",
+                params![chat, m.id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
             .optional()?;
-        if let Some(id) = existing {
+        if let Some((id, was, was_mine, deleted)) = existing {
+            let revealed = was == "unsupported" && !was_mine && !deleted && m.kind != "unsupported";
             self.conn.execute(
                 "UPDATE messages SET kind = ?2, body = ?3, spans = ?4, media = COALESCE(?5, media),
                      reply_to = COALESCE(?6, reply_to)
                  WHERE id = ?1 AND deleted = 0",
                 params![id, m.kind, body, spans, media, m.reply_to],
             )?;
-            return Ok(Stored { id, chat, new: false });
+            return Ok(Stored { id, chat, new: false, revealed });
         }
         self.conn.execute(
             "INSERT INTO messages(chat, native_id, sender, from_me, ts, kind, body, spans, reply_to, media, state)
@@ -492,7 +500,7 @@ impl Store {
         if live && !m.from_me {
             self.conn.execute("UPDATE chats SET unread = unread + 1 WHERE id = ?1", [chat])?;
         }
-        Ok(Stored { id, chat, new: true })
+        Ok(Stored { id, chat, new: true, revealed: false })
     }
 
     pub fn put_message(&self, account: &str, m: &Message, live: bool) -> Result<Stored> {
@@ -1014,6 +1022,20 @@ mod tests {
         assert_eq!(store.add_account("telegram").unwrap(), "telegram-1");
         store.remove_account("whatsapp-1").unwrap();
         assert_eq!(store.add_account("whatsapp").unwrap(), "whatsapp-3");
+    }
+
+    #[test]
+    fn a_placeholder_that_gets_its_content_is_revealed_once_and_counted_once() {
+        let (store, key) = store_with_account();
+        let mut waiting = msg("w", "paul", Some("paul"), 1, "Waiting for this message");
+        waiting.kind = "unsupported".into();
+        let first = store.put_message(&key, &waiting, true).unwrap();
+        assert!(first.new && !first.revealed);
+        let real = store.put_message(&key, &msg("w", "paul", Some("paul"), 1, "hello"), true).unwrap();
+        assert!(!real.new && real.revealed, "the real content is news to the user");
+        assert_eq!(store.unread_total().unwrap(), 1, "but it was already counted");
+        let again = store.put_message(&key, &msg("w", "paul", Some("paul"), 1, "hello"), true).unwrap();
+        assert!(!again.revealed, "revealed once");
     }
 
     #[test]
