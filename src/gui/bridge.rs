@@ -191,7 +191,7 @@ use super::link::{self, Incoming};
 use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
-use qobject::*;
+use qobject::Conversations;
 use serde_json::json;
 use std::{env, path::PathBuf};
 
@@ -221,14 +221,12 @@ fn theme_file() -> PathBuf {
 }
 
 fn read_light() -> bool {
-    std::fs::read_to_string(theme_file()).map(|t| t.trim() == "light").unwrap_or(false)
+    std::fs::read_to_string(theme_file()).is_ok_and(|t| t.trim() == "light")
 }
 
 // Accent color (name), "default" by default
 fn read_accent() -> String {
-    std::fs::read_to_string(theme_file().with_file_name("accent"))
-        .map(|t| t.trim().to_string())
-        .unwrap_or_else(|_| "default".into())
+    std::fs::read_to_string(theme_file().with_file_name("accent")).map_or_else(|_| "default".into(), |t| t.trim().to_string())
 }
 
 /// Call `changed` each time something in `dir` is written (inotify, a thread asleep on read). Returns when the
@@ -236,21 +234,10 @@ fn read_accent() -> String {
 fn watch_dir(dir: PathBuf, mut changed: impl FnMut() -> bool + Send + 'static) {
     std::thread::spawn(move || {
         let _ = std::fs::create_dir_all(&dir);
-        let Ok(c) = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()) else { return };
-        // SAFETY: plain inotify calls on a descriptor owned by this thread.
-        let fd = unsafe { libc::inotify_init1(libc::IN_CLOEXEC) };
-        if fd < 0
-            || unsafe { libc::inotify_add_watch(fd, c.as_ptr(), libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO | libc::IN_CREATE) } < 0
-        {
-            return;
-        }
+        let mask = libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO | libc::IN_CREATE;
+        let Some(mut events) = crate::sys::inotify(&dir, mask) else { return };
         let mut buf = [0u8; 4096];
-        loop {
-            // SAFETY: reads into a buffer of the stated length.
-            if unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) } <= 0 || !changed() {
-                return;
-            }
-        }
+        while matches!(std::io::Read::read(&mut events, &mut buf), Ok(n) if n > 0) && changed() {}
     });
 }
 
@@ -300,7 +287,7 @@ impl cxx_qt::Initialize for Conversations {
                     Incoming::Reply { id, ok, body } => c.replied(id, ok, &QString::from(&body)),
                     Incoming::Event(text) => c.pushed(&QString::from(&text)),
                 });
-            })
+            });
         });
     }
 }
@@ -363,7 +350,7 @@ impl qobject::Conversations {
             static CACHE: std::sync::Mutex<Option<std::collections::HashMap<String, String>>> = std::sync::Mutex::new(None);
             let cached = CACHE.lock().unwrap().get_or_insert_with(Default::default).get(&url).cloned();
             let json = cached.unwrap_or_else(|| {
-                let json = crate::preview::fetch(&url).map(|v| v.to_string()).unwrap_or_else(|| "{}".to_string());
+                let json = crate::preview::fetch(&url).map_or_else(|| "{}".to_string(), |v| v.to_string());
                 CACHE.lock().unwrap().get_or_insert_with(Default::default).insert(url.clone(), json.clone());
                 json
             });
@@ -449,7 +436,7 @@ impl qobject::Conversations {
     }
 
     pub fn logs(&self, since: i32) -> QString {
-        let (seq, entries) = crate::logs::since(since.max(0) as u64);
+        let (seq, entries) = crate::logs::since(u64::try_from(since).unwrap_or(0));
         QString::from(&serde_json::json!({ "seq": seq, "entries": entries }).to_string())
     }
 
@@ -503,7 +490,7 @@ impl qobject::Conversations {
     }
 
     pub fn set_ui_state(&self, key: &QString, value: &QString) {
-        self.ui_set(key, value)
+        self.ui_set(key, value);
     }
 
     pub fn ui_set(&self, key: &QString, value: &QString) {

@@ -1,6 +1,7 @@
 //! Desktop notifications (`notify-send`) and the fili-bar's alert files.
 use crate::paths;
 use std::collections::VecDeque;
+use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -18,7 +19,7 @@ pub struct Notifier {
 }
 
 /// What the user chose on a notification.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     Open,
     Reply,
@@ -141,7 +142,10 @@ fn write_in(dir: &Path, total: i64, recent: &[(String, String)]) {
         return;
     }
     let clean = |text: &str| text.replace(['\t', '\n', '\r'], " ");
-    let lines: String = recent.iter().map(|(title, line)| format!("{}\t{}\n", clean(title), clean(line))).collect();
+    let lines = recent.iter().fold(String::new(), |mut out, (title, line)| {
+        let _ = writeln!(out, "{}\t{}", clean(title), clean(line));
+        out
+    });
     for (name, body) in [("messages", lines), ("messages.count", format!("{total}\n"))] {
         let temporary = dir.join(format!(".{name}.tmp"));
         if std::fs::write(&temporary, body).is_ok() {

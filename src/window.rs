@@ -246,7 +246,8 @@ fn percent_decode(text: &str) -> String {
             && i + 2 < bytes.len()
             && let (Some(h), Some(l)) = (hex(bytes[i + 1]), hex(bytes[i + 2]))
         {
-            let b = (h * 16 + l) as u8;
+            // two hexadecimal digits: at most 0xff
+            let b = u8::try_from(h * 16 + l).unwrap_or(u8::MAX);
             out.push(b);
             i += 3;
         } else {

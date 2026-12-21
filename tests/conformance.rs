@@ -46,7 +46,7 @@ fn temp_dir(tag: &str) -> TempDir {
 }
 
 impl Session {
-    /// `connected`: a paired account (the fake pairs by itself; a real connector needs FILI_IM_CONFORMANCE_DATA).
+    /// `connected`: a paired account (the fake pairs by itself; a real connector needs `FILI_IM_CONFORMANCE_DATA`).
     fn start(connected: bool) -> Option<Session> {
         let (data, dir) = match std::env::var("FILI_IM_CONFORMANCE_DATA") {
             Ok(data) if connected => (std::path::PathBuf::from(data), None),
@@ -105,8 +105,10 @@ impl Session {
         let id = self.next;
         self.next += 1;
         let mut line = json!({"id": id, "cmd": cmd});
-        for (k, v) in params.as_object().cloned().unwrap_or_default() {
-            line[k] = v;
+        if let Value::Object(params) = params {
+            for (k, v) in params {
+                line[k] = v;
+            }
         }
         self.send_raw(&line.to_string());
         let deadline = Instant::now() + WAIT;

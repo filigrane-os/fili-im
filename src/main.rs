@@ -34,7 +34,7 @@ enum Cmd {
     /// Pair an account: shows the QR code data or the pairing code until it is connected
     Pair {
         account: String,
-        /// Pair with a code instead of a QR code (WhatsApp: the phone number, international format)
+        /// Pair with a code instead of a QR code (`WhatsApp`: the phone number, international format)
         #[arg(long)]
         phone: Option<String>,
     },
@@ -173,7 +173,7 @@ fn print(json_out: bool, value: &Value, text: impl FnOnce(&Value) -> String) {
 /// Lowercase without accents, to find a conversation by a part of its title
 fn fold(s: &str) -> String {
     s.chars()
-        .flat_map(|c| c.to_lowercase())
+        .flat_map(char::to_lowercase)
         .map(|c| match c {
             'à' | 'â' | 'ä' | 'á' => 'a',
             'é' | 'è' | 'ê' | 'ë' => 'e',
@@ -188,13 +188,8 @@ fn fold(s: &str) -> String {
 
 fn time_of(ms: i64) -> String {
     // Local time without a date library: the C library knows the time zone.
-    let secs = (ms / 1000) as libc::time_t;
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    // SAFETY: localtime_r fills the struct it is given.
-    if unsafe { libc::localtime_r(&secs, &mut tm) }.is_null() {
-        return String::new();
-    }
-    format!("{:04}-{:02}-{:02} {:02}:{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min)
+    let Some([y, mo, d, h, mi, _]) = fili_im::sys::local_time(ms / 1000) else { return String::new() };
+    format!("{y:04}-{mo:02}-{d:02} {h:02}:{mi:02}")
 }
 
 fn message_line(m: &Value) -> String {
@@ -230,6 +225,8 @@ fn account_line(a: &Value) -> String {
     )
 }
 
+// one arm a subcommand, each a few lines: splitting it would only move the dispatch
+#[allow(clippy::too_many_lines)]
 fn run(cli: Cli) -> Result<()> {
     if let Some(Cmd::Open { chat, files, pick, message }) = &cli.command {
         // No daemon needed: this only drives the window
@@ -276,7 +273,7 @@ fn run(cli: Cli) -> Result<()> {
     match cli.command.unwrap_or(Cmd::Status) {
         Cmd::Daemon | Cmd::Open { .. } | Cmd::Contacts => unreachable!(),
         Cmd::Status => {
-            let status = client.call("status", json!({}))?;
+            let status = client.call("status", &json!({}))?;
             print(j, &status, |s| {
                 let mut out = format!("{} unread", s["unread"]);
                 for a in s["accounts"].as_array().into_iter().flatten() {
@@ -287,7 +284,7 @@ fn run(cli: Cli) -> Result<()> {
             });
         }
         Cmd::Platforms => {
-            let list = client.call("platforms.list", json!({}))?;
+            let list = client.call("platforms.list", &json!({}))?;
             print(j, &list, |l| {
                 l.as_array()
                     .into_iter()
@@ -298,7 +295,7 @@ fn run(cli: Cli) -> Result<()> {
             });
         }
         Cmd::Add { platform } => {
-            let account = client.call("account.add", json!({"platform": platform}))?;
+            let account = client.call("account.add", &json!({"platform": platform}))?;
             print(j, &account, |a| {
                 format!(
                     "Added {}. Pair it with: fili-im pair {}",
@@ -309,18 +306,18 @@ fn run(cli: Cli) -> Result<()> {
         }
         Cmd::Pair { account, phone } => pair(&mut client, &account, phone, j)?,
         Cmd::Remove { account } => {
-            client.call("account.remove", json!({"account": account}))?;
+            client.call("account.remove", &json!({"account": account}))?;
             print(j, &json!({}), |_| format!("Removed {account}"));
         }
         Cmd::Chats { find, account, unread, limit } => {
             let mut chats = client.call(
                 "chats.list",
-                json!({"account": account, "unread": unread, "limit": if find.is_some() { 1000 } else { limit }}),
+                &json!({"account": account, "unread": unread, "limit": if find.is_some() { 1000 } else { limit }}),
             )?;
             if let (Some(find), Some(list)) = (&find, chats.as_array_mut()) {
                 let want = fold(find);
                 list.retain(|c| fold(c["title"].as_str().unwrap_or("")).contains(&want));
-                list.truncate(limit.max(0) as usize);
+                list.truncate(usize::try_from(limit).unwrap_or(0));
             }
             print(j, &chats, |c| {
                 c.as_array()
@@ -345,11 +342,11 @@ fn run(cli: Cli) -> Result<()> {
             });
         }
         Cmd::Avatar { chat } => {
-            let picture = client.call("avatar.fetch", json!({"chat": chat}))?;
+            let picture = client.call("avatar.fetch", &json!({"chat": chat}))?;
             print(j, &picture, |p| p["path"].as_str().unwrap_or("").to_string());
         }
         Cmd::Messages { chat, limit } => {
-            let messages = client.call("messages.list", json!({"chat": chat, "limit": limit}))?;
+            let messages = client.call("messages.list", &json!({"chat": chat, "limit": limit}))?;
             print(j, &messages, |m| m.as_array().into_iter().flatten().map(message_line).collect::<Vec<_>>().join("\n"));
         }
         Cmd::Send { target, text, files } => {
@@ -358,39 +355,38 @@ fn run(cli: Cli) -> Result<()> {
             }
             // The daemon reads the files: absolute paths, checked here so that nothing is sent when one is missing
             let files = regular_files(&files)?;
-            let (chat, title) = match target.parse::<i64>() {
-                Ok(id) => (id, None),
-                Err(_) => {
-                    let all = client.call("chats.list", json!({"limit": 1000}))?;
-                    let want = fold(&target);
-                    let hits: Vec<&Value> = all
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter(|c| fold(c["title"].as_str().unwrap_or("")).contains(&want))
-                        .collect();
-                    match hits.as_slice() {
-                        [] => anyhow::bail!("no conversation matches {target:?}"),
-                        [one] => (one["id"].as_i64().unwrap_or(0), one["title"].as_str().map(str::to_string)),
-                        many => {
-                            let list: Vec<String> =
-                                many.iter().map(|c| format!("{:>5}  {}", c["id"], c["title"].as_str().unwrap_or(""))).collect();
-                            anyhow::bail!(
-                                "{} conversations match {target:?}, nothing sent; use the number:\n{}",
-                                many.len(),
-                                list.join("\n")
-                            )
-                        }
+            let (chat, title) = if let Ok(id) = target.parse::<i64>() {
+                (id, None)
+            } else {
+                let all = client.call("chats.list", &json!({"limit": 1000}))?;
+                let want = fold(&target);
+                let hits: Vec<&Value> = all
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|c| fold(c["title"].as_str().unwrap_or("")).contains(&want))
+                    .collect();
+                match hits.as_slice() {
+                    [] => anyhow::bail!("no conversation matches {target:?}"),
+                    [one] => (one["id"].as_i64().unwrap_or(0), one["title"].as_str().map(str::to_string)),
+                    many => {
+                        let list: Vec<String> =
+                            many.iter().map(|c| format!("{:>5}  {}", c["id"], c["title"].as_str().unwrap_or(""))).collect();
+                        anyhow::bail!(
+                            "{} conversations match {target:?}, nothing sent; use the number:\n{}",
+                            many.len(),
+                            list.join("\n")
+                        )
                     }
                 }
             };
             let message = if files.is_empty() {
-                client.call("send", json!({"chat": chat, "text": text}))?
+                client.call("send", &json!({"chat": chat, "text": text}))?
             } else {
                 let mut sent = Vec::new();
                 for (i, f) in files.iter().enumerate() {
                     let text = if i == 0 { text.as_str() } else { "" };
-                    sent.push(client.call("send", json!({"chat": chat, "text": text, "media": {"path": f}}))?);
+                    sent.push(client.call("send", &json!({"chat": chat, "text": text, "media": {"path": f}}))?);
                 }
                 if sent.len() == 1 { sent.remove(0) } else { Value::Array(sent) }
             };
@@ -401,7 +397,7 @@ fn run(cli: Cli) -> Result<()> {
         }
         Cmd::Media { message, still, retry } => {
             let method = if still { "media.thumb" } else { "media.fetch" };
-            let mut file = client.call(method, json!({"message": message, "retry": retry}))?;
+            let mut file = client.call(method, &json!({"message": message, "retry": retry}))?;
             if !still && let Some(seconds) = file["path"].as_str().and_then(|p| fili_im::voice::seconds(p.as_ref())) {
                 file["seconds"] = json!(seconds);
             }
@@ -419,7 +415,7 @@ fn run(cli: Cli) -> Result<()> {
             let result = if line.trim() == "send" && long_enough {
                 if complete {
                     let media = json!({"path": path, "kind": "voice", "mime": "audio/ogg; codecs=opus"});
-                    client.call("send", json!({"chat": chat, "text": "", "media": media})).map(|_| ())
+                    client.call("send", &json!({"chat": chat, "text": "", "media": media})).map(|_| ())
                 } else {
                     Err(anyhow::anyhow!("the recording failed"))
                 }
@@ -430,11 +426,11 @@ fn run(cli: Cli) -> Result<()> {
             result?;
         }
         Cmd::Read { chat, receipt } => {
-            let result = client.call("mark_read", json!({"chat": chat, "receipt": receipt}))?;
+            let result = client.call("mark_read", &json!({"chat": chat, "receipt": receipt}))?;
             print(j, &result, |_| String::new());
         }
         Cmd::Search { query, limit } => {
-            let hits = client.call("search", json!({"query": query, "limit": limit}))?;
+            let hits = client.call("search", &json!({"query": query, "limit": limit}))?;
             print(j, &hits, |h| {
                 h.as_array()
                     .into_iter()
@@ -445,7 +441,7 @@ fn run(cli: Cli) -> Result<()> {
             });
         }
         Cmd::Watch => {
-            client.call("subscribe", json!({}))?;
+            client.call("subscribe", &json!({}))?;
             loop {
                 println!("{}", client.next_event()?);
             }
@@ -456,28 +452,29 @@ fn run(cli: Cli) -> Result<()> {
 
 /// Ask for pairing and show what the phone needs until the account is connected.
 fn pair(client: &mut Client, account: &str, phone: Option<String>, json_out: bool) -> Result<()> {
-    client.call("subscribe", json!({}))?;
+    client.call("subscribe", &json!({}))?;
     let mut params = json!({"account": account});
     if let Some(phone) = phone {
         params["method"] = json!("code");
         params["phone"] = json!(phone);
     }
-    client.call("account.pair", params)?;
+    client.call("account.pair", &params)?;
     loop {
         let event = client.next_event()?;
         if json_out {
             println!("{event}");
         }
         match event["event"].as_str() {
-            Some("pairing") if event["account"] == account && !json_out => match event["kind"].as_str() {
-                Some("code") => println!("Pairing code: {}", event["data"].as_str().unwrap_or("")),
-                _ => {
+            Some("pairing") if event["account"] == account && !json_out => {
+                if let Some("code") = event["kind"].as_str() {
+                    println!("Pairing code: {}", event["data"].as_str().unwrap_or(""));
+                } else {
                     // Clear the screen: a new code replaces the old one every 20 seconds or so.
                     print!("\x1b[2J\x1b[H");
                     println!("{}", qr_text(event["data"].as_str().unwrap_or("")));
                     println!("Scan with the phone: WhatsApp › Settings › Linked devices › Link a device");
                 }
-            },
+            }
             Some("account") if event["account"]["key"] == account => match event["account"]["state"].as_str() {
                 Some("connected") => {
                     if !json_out {

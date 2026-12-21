@@ -108,15 +108,12 @@ pub fn decode(text: &str) -> String {
                 .or_else(|| entity.strip_prefix('#').and_then(|d| d.parse().ok()))
                 .and_then(char::from_u32),
         };
-        match ch {
-            Some(c) => {
-                out.push(c);
-                rest = &rest[end + 1..];
-            }
-            None => {
-                out.push('&');
-                rest = &rest[1..];
-            }
+        if let Some(c) = ch {
+            out.push(c);
+            rest = &rest[end + 1..];
+        } else {
+            out.push('&');
+            rest = &rest[1..];
         }
     }
     out.push_str(rest);
@@ -266,7 +263,7 @@ fn serve_playlist(body: String) -> Option<String> {
     let (port, table) = SERVER.get_or_init(|| {
         let table: Table = Arc::default();
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a free local port");
-        let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
+        let port = listener.local_addr().map_or(0, |a| a.port());
         let shared = table.clone();
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
@@ -290,7 +287,7 @@ fn serve_playlist(body: String) -> Option<String> {
     });
     let mut raw = [0u8; 12];
     std::fs::File::open("/dev/urandom").ok()?.read_exact(&mut raw).ok()?;
-    let token: String = raw.iter().map(|b| format!("{b:02x}")).collect::<String>() + ".m3u8";
+    let token = crate::protocol::hex(&raw) + ".m3u8";
     table.lock().unwrap().insert(token.clone(), body);
     Some(format!("http://127.0.0.1:{port}/{token}"))
 }
@@ -316,7 +313,7 @@ fn playable(stream: &str) -> String {
         .unwrap_or_else(|| stream.to_string())
 }
 
-/// Ask yt-dlp about a video page (YouTube, Instagram, TikTok, Vimeo… whatever it knows).
+/// Ask yt-dlp about a video page (`YouTube`, Instagram, `TikTok`, Vimeo… whatever it knows).
 pub fn resolve_video(url: &str) -> Value {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
@@ -325,7 +322,7 @@ pub fn resolve_video(url: &str) -> Value {
     static CACHE: OnceLock<Mutex<HashMap<String, (Instant, Value)>>> = OnceLock::new();
     let cache = CACHE.get_or_init(Default::default);
     if let Some((at, found)) = cache.lock().unwrap().get(url)
-        && at.elapsed() < Duration::from_secs(15 * 60)
+        && at.elapsed() < Duration::from_mins(15)
     {
         return found.clone();
     }
@@ -375,12 +372,17 @@ pub fn fetch(url: &str) -> Option<Value> {
         Some((h, p)) => (h.trim_matches(['[', ']']), p.parse::<u16>().ok()?),
         None => (authority.trim_matches(['[', ']']), if scheme == "https" { 443 } else { 80 }),
     };
-    if host.is_empty() || host.eq_ignore_ascii_case("localhost") || host.ends_with(".local") || host.ends_with(".internal") {
+    // host names are case-insensitive: "NAS.LOCAL" is as local as "nas.local"
+    let lower = host.to_ascii_lowercase();
+    // domain suffixes, not file extensions, on a name already lowercased
+    #[allow(clippy::case_sensitive_file_extension_comparisons)]
+    let local = lower.is_empty() || lower == "localhost" || lower.ends_with(".local") || lower.ends_with(".internal");
+    if local {
         return None;
     }
     // Resolve here and pin the address for curl: the answer checked is the one connected to
     let addrs: Vec<std::net::SocketAddr> = (host, port).to_socket_addrs().ok()?.collect();
-    let ip = addrs.iter().map(|a| a.ip()).find(|ip| !is_private(*ip))?;
+    let ip = addrs.iter().map(std::net::SocketAddr::ip).find(|ip| !is_private(*ip))?;
     if addrs.iter().any(|a| is_private(a.ip())) {
         return None;
     }

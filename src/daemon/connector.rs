@@ -184,6 +184,8 @@ async fn end(child: &mut Child) {
 }
 
 /// Run the account's connector until it is stopped.
+// the loop of one connector's life (start, read, back off, restart): one piece on purpose
+#[allow(clippy::too_many_lines)]
 pub async fn supervise(daemon: Arc<Daemon>, conn: Arc<Connector>) {
     let mut stop = conn.stop.subscribe();
     let mut backoff = 1;
@@ -282,7 +284,7 @@ pub async fn supervise(daemon: Arc<Daemon>, conn: Arc<Connector>) {
         if conn.stopped() {
             break;
         }
-        let how = status.map(|s| s.to_string()).unwrap_or_else(|| "unknown status".into());
+        let how = status.map_or_else(|| "unknown status".into(), |s| s.to_string());
         daemon.connector_down(&conn, "error", &format!("The connector stopped ({how}); restarting"));
         if started.elapsed() > STABLE {
             backoff = 1;

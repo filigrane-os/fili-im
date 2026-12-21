@@ -6,7 +6,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Value, json};
 use std::path::Path;
 
-const SCHEMA_1: &str = r#"
+const SCHEMA_1: &str = r"
 CREATE TABLE accounts(
     key TEXT PRIMARY KEY,
     platform TEXT NOT NULL,
@@ -85,13 +85,15 @@ CREATE TRIGGER messages_fts_update AFTER UPDATE OF body ON messages BEGIN
     INSERT INTO messages_fts(messages_fts, rowid, body) VALUES ('delete', old.id, old.body);
     INSERT INTO messages_fts(rowid, body) VALUES (new.id, new.body);
 END;
-"#;
+";
 
 /// Migrations in order; `PRAGMA user_version` is the number applied.
 const MIGRATIONS: &[&str] = &[SCHEMA_1];
 
 pub fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
 /// SQL condition: the chat `c` is not muted now (`?now` is bound by the caller as the named parameter `:now`).
@@ -175,14 +177,15 @@ impl Store {
     }
 
     fn migrate(&self) -> Result<()> {
-        let applied = self.conn.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? as usize;
+        let applied = self.conn.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))?;
+        let applied = usize::try_from(applied).unwrap_or(usize::MAX);
         if applied > MIGRATIONS.len() {
             anyhow::bail!("the database was made by a newer fili-im (schema {applied})");
         }
         for (n, sql) in MIGRATIONS.iter().enumerate().skip(applied) {
             let tx = self.conn.unchecked_transaction()?;
             tx.execute_batch(sql).with_context(|| format!("migration {}", n + 1))?;
-            tx.pragma_update(None, "user_version", (n + 1) as i64)?;
+            tx.pragma_update(None, "user_version", i64::try_from(n + 1)?)?;
             tx.commit()?;
         }
         Ok(())
@@ -428,7 +431,7 @@ impl Store {
 
     fn put(&self, account: &str, m: &Message, live: bool) -> Result<Stored> {
         let chat = self.chat_row(account, &m.chat)?;
-        let body = m.text.as_ref().map(|t| t.plain.as_str()).unwrap_or("");
+        let body = m.text.as_ref().map_or("", |t| t.plain.as_str());
         let spans = m.text.as_ref().filter(|t| !t.spans.is_empty()).map(|t| serde_json::to_string(&t.spans)).transpose()?;
         let media = m.media.as_ref().map(serde_json::to_string).transpose()?;
         // Our own message coming back (echo): it is the pending one.
@@ -1145,7 +1148,7 @@ mod tests {
     fn mark_read_returns_what_to_acknowledge() {
         let (store, key) = store_with_account();
         for (i, id) in ["a", "b", "c"].iter().enumerate() {
-            store.put_message(&key, &msg(id, "paul", Some("paul"), i as i64, "x"), true).unwrap();
+            store.put_message(&key, &msg(id, "paul", Some("paul"), i64::try_from(i).unwrap(), "x"), true).unwrap();
         }
         let chat = store.chats(None, false, 1).unwrap()[0]["id"].as_i64().unwrap();
         let mark = store.mark_read(chat).unwrap().unwrap();

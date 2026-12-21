@@ -40,13 +40,10 @@ pub struct Daemon {
 /// One daemon per session: a second one (niri restarted, a manual run) exits quietly. The lock lives as long as the
 /// returned file is open.
 fn single_instance() -> Option<std::fs::File> {
-    use std::os::fd::AsRawFd;
     let dir = paths::runtime_dir();
     paths::private_dir(&dir).ok()?;
     let file = std::fs::OpenOptions::new().create(true).write(true).truncate(false).open(dir.join("daemon.lock")).ok()?;
-    // SAFETY: flock on a descriptor this function owns.
-    let locked = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
-    locked.then_some(file)
+    crate::sys::try_lock_exclusive(&file).then_some(file)
 }
 
 const PRESENCES: [&str; 4] = ["available", "away", "busy", "offline"];
@@ -132,9 +129,9 @@ impl Daemon {
         let server = tokio::spawn(control::accept(self.clone(), listener));
         let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
         tokio::select! {
-            _ = self.quit.notified() => {}
+            () = self.quit.notified() => {}
             _ = tokio::signal::ctrl_c() => {}
-            _ = async { match term.as_mut() { Some(t) => { t.recv().await; } None => std::future::pending().await } } => {}
+            () = async { match term.as_mut() { Some(t) => { t.recv().await; } None => std::future::pending().await } } => {}
         }
         server.abort();
         let _ = std::fs::remove_file(paths::socket());
@@ -179,14 +176,11 @@ impl Daemon {
         let before: HashMap<String, String> = accounts.iter().map(|(k, _)| (k.clone(), self.presence_of(k))).collect();
         {
             let mut map = self.presence.lock().unwrap();
-            match account {
-                Some(key) => {
-                    map.insert(key.to_string(), state.to_string());
-                }
-                None => {
-                    map.clear();
-                    map.insert(String::new(), state.to_string());
-                }
+            if let Some(key) = account {
+                map.insert(key.to_string(), state.to_string());
+            } else {
+                map.clear();
+                map.insert(String::new(), state.to_string());
             }
             save_presence(&map);
         }
@@ -282,6 +276,8 @@ impl Daemon {
     }
 
     /// Handle one event from a connector. Returns false when the connector must be stopped (incompatible protocol).
+    // the dispatch of the connector events, one arm each
+    #[allow(clippy::too_many_lines)]
     fn on_event(self: &Arc<Self>, conn: &Arc<Connector>, event: Event) -> bool {
         let key = conn.key.as_str();
         let store = || self.store.lock().unwrap();
@@ -428,7 +424,7 @@ impl Daemon {
         }
         let title = view["title"].as_str().unwrap_or("").to_string();
         let media = message.media.as_ref().and_then(|m| serde_json::to_string(m).ok());
-        let body = message.text.as_ref().map(|t| t.plain.as_str()).unwrap_or("");
+        let body = message.text.as_ref().map_or("", |t| t.plain.as_str());
         let line = preview(&message.kind, body, media.as_deref());
         let line = match (view["kind"].as_str(), view["last"]["sender_name"].as_str().or(message.sender.as_deref())) {
             (Some("direct"), _) | (_, None) => line,
@@ -470,9 +466,9 @@ impl Daemon {
     fn send(
         self: &Arc<Self>,
         chat: i64,
-        text: Text,
-        reply_to: Option<String>,
-        media: Option<crate::protocol::Media>,
+        text: &Text,
+        reply_to: Option<&str>,
+        media: Option<&crate::protocol::Media>,
     ) -> Result<Value, crate::protocol::ErrorBody> {
         use crate::protocol::ErrorBody;
         let store = self.store.lock().unwrap();
@@ -483,31 +479,34 @@ impl Daemon {
             return Err(ErrorBody::new("invalid", "the message is empty"));
         }
         let mut params = Map::new();
-        if let Some(reply_to) = &reply_to {
+        if let Some(reply_to) = reply_to {
             params.insert("reply_to".into(), json!(reply_to));
         }
-        if let Some(media) = &media {
+        if let Some(media) = media {
             params.insert("media".into(), json!({"kind": media.kind}));
         }
         let caps = store.capabilities(&account).map_err(internal)?;
         caps.allows("send", &params).map_err(|m| ErrorBody::new("unsupported", m))?;
-        if let (Some(media), Some(max)) = (&media, caps.media_max_bytes)
+        if let (Some(media), Some(max)) = (media, caps.media_max_bytes)
             && media.size.is_some_and(|s| s > max)
         {
             return Err(ErrorBody::new("too_large", format!("the file is larger than {} MB", max / 1_000_000)));
         }
-        let id = store.queue(chat, &text, reply_to.as_deref(), media.as_ref(), &client_id()).map_err(internal)?;
+        let id = store.queue(chat, text, reply_to, media, &client_id()).map_err(internal)?;
         let view = store.message_view(id).map_err(internal)?.unwrap_or(Value::Null);
         drop(store);
         self.broadcast(json!({"event": "message", "message": view}));
         self.chat_changed(chat);
         if let Some(conn) = self.connector(&account) {
-            tokio::spawn(flush(self.clone(), conn));
+            // the flush task outlives this call: it holds its own reference to the daemon
+            tokio::spawn(flush(Arc::clone(self), conn));
         }
         Ok(view)
     }
 }
 
+// by value so that it fits `map_err(internal)`, where the error is handed over anyway
+#[allow(clippy::needless_pass_by_value)]
 fn internal(e: anyhow::Error) -> crate::protocol::ErrorBody {
     crate::protocol::ErrorBody::new("failed", format!("{e:#}"))
 }
@@ -515,13 +514,11 @@ fn internal(e: anyhow::Error) -> crate::protocol::ErrorBody {
 /// A unique id for an outgoing message (idempotent sends after a restart).
 fn client_id() -> String {
     let mut bytes = [0u8; 12];
-    // SAFETY: getrandom writes at most len bytes into the buffer.
-    let n = unsafe { libc::getrandom(bytes.as_mut_ptr().cast(), bytes.len(), 0) };
-    if n != bytes.len() as isize {
-        let t = now_ms() as u128 ^ (std::process::id() as u128) << 64;
+    if !crate::sys::random_bytes(&mut bytes) {
+        let t = u128::from(now_ms().unsigned_abs()) ^ u128::from(std::process::id()) << 64;
         bytes.copy_from_slice(&t.to_le_bytes()[..12]);
     }
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    crate::protocol::hex(&bytes)
 }
 
 /// Send what is waiting for this account, oldest first; stops at the first sign the connector cannot send now.

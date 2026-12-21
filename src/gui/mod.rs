@@ -1,6 +1,9 @@
 //! The window of Conversations: Qt Quick interface (qml/) over the daemon's control socket.
 use fili_ui as _;
 
+// The cxx-qt bridge: its generated glue is unsafe by nature (cxx-qt-build accepts no attribute on the bridge itself, hence
+// on the module); the hand-written code of the file has no unsafe block. The generated constructor returns a Box.
+#[allow(unsafe_code, clippy::unnecessary_box_returns)]
 pub mod bridge;
 pub mod i18n;
 pub mod link;
@@ -17,8 +20,7 @@ pub fn run() -> i32 {
     // Through the desktop portal, "Attach files" opens the desktop's file chooser (Casier on Filigrane). Must be set
     // before the application object exists.
     if std::env::var_os("QT_QPA_PLATFORMTHEME").is_none() {
-        // SAFETY: nothing else runs yet (single thread, before Qt starts)
-        unsafe { std::env::set_var("QT_QPA_PLATFORMTHEME", "xdgdesktopportal") };
+        hand_over("QT_QPA_PLATFORMTHEME", "xdgdesktopportal");
     }
     // The log of the window (Debug panel, View > Debug Logs): ~/.local/state/filigrane/logs/fili-im.log; panics and QML
     // errors become incidents (fili-incident). Nothing of the messages is logged.
@@ -40,6 +42,14 @@ pub fn run() -> i32 {
         Some(app) => app.exec(),
         None => 1,
     }
+}
+
+/// Sets a variable of the environment for Qt to read.
+#[allow(unsafe_code)]
+fn hand_over(key: &str, value: &str) {
+    // SAFETY: called before Qt starts, while the process has a single thread: nothing reads the environment at the same
+    // time
+    unsafe { std::env::set_var(key, value) };
 }
 
 #[cfg(test)]

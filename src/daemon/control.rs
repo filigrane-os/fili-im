@@ -52,17 +52,15 @@ async fn client(daemon: Arc<Daemon>, stream: UnixStream) {
     let mut forwarder: Option<tokio::task::JoinHandle<()>> = None;
     let mut lines = BufReader::new(read).lines();
     while let Ok(Some(line)) = lines.next_line().await {
-        let request: Value = match serde_json::from_str(&line) {
-            Ok(Value::Object(map)) => Value::Object(map),
-            _ => {
-                let _ = out
-                    .send(
-                        json!({"reply": null, "ok": false, "error": {"code": "invalid", "message": "not a JSON object"}})
-                            .to_string(),
-                    )
-                    .await;
-                continue;
-            }
+        let request: Value = if let Ok(Value::Object(map)) = serde_json::from_str(&line) {
+            Value::Object(map)
+        } else {
+            let _ = out
+                .send(
+                    json!({"reply": null, "ok": false, "error": {"code": "invalid", "message": "not a JSON object"}}).to_string(),
+                )
+                .await;
+            continue;
         };
         let id = request.get("id").cloned().unwrap_or(Value::Null);
         let method = request.get("method").and_then(Value::as_str).unwrap_or("").to_string();
@@ -153,6 +151,8 @@ fn internal(e: anyhow::Error) -> ErrorBody {
     super::internal(e)
 }
 
+// the dispatch of the control methods, one short arm each
+#[allow(clippy::too_many_lines)]
 async fn call(daemon: &Arc<Daemon>, method: &str, params: &Map<String, Value>) -> Result<Value, ErrorBody> {
     let store = || daemon.store.lock().unwrap();
     match method {
@@ -274,13 +274,13 @@ async fn call(daemon: &Arc<Daemon>, method: &str, params: &Map<String, Value>) -
         "avatar.fetch" => avatar(daemon, params).await,
         "send" => {
             let chat = int_param(params, "chat")?;
-            let reply_to = params.get("reply_to").and_then(Value::as_str).map(str::to_owned);
+            let reply_to = params.get("reply_to").and_then(Value::as_str);
             let text = if params.contains_key("text") { text_param(params)? } else { Text::plain("") };
             let media = match params.get("media") {
                 Some(Value::Object(m)) => Some(outgoing_media(daemon, chat, m)?),
                 _ => None,
             };
-            daemon.send(chat, text, reply_to, media)
+            daemon.send(chat, &text, reply_to, media.as_ref())
         }
         "message.retry" => {
             let id = int_param(params, "message")?;
@@ -427,7 +427,7 @@ fn outgoing_media(daemon: &Arc<Daemon>, chat: i64, params: &Map<String, Value>) 
     if !meta.is_file() {
         return Err(invalid("not a file"));
     }
-    let name = source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
+    let name = source.file_name().map_or_else(|| "file".into(), |n| n.to_string_lossy().into_owned());
     let mime = params.get("mime").and_then(Value::as_str).map(str::to_owned).or_else(|| mime_of(&name).map(str::to_owned));
     let voice = params.get("kind").and_then(Value::as_str) == Some("voice")
         && mime.as_deref().is_some_and(|m| m.starts_with("audio/ogg"));
@@ -464,10 +464,10 @@ async fn avatar(daemon: &Arc<Daemon>, params: &Map<String, Value>) -> Result<Val
     let file = dir.join(format!("{chat}.jpg"));
     let none = dir.join(format!("{chat}.none"));
     let age = |p: &std::path::Path| std::fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
-    if age(&file).is_some_and(|a| a < Duration::from_secs(7 * 86400)) {
+    if age(&file).is_some_and(|a| a < Duration::from_hours(168)) {
         return Ok(json!({"path": file.display().to_string()}));
     }
-    if age(&none).is_some_and(|a| a < Duration::from_secs(86400)) {
+    if age(&none).is_some_and(|a| a < Duration::from_hours(24)) {
         return Err(ErrorBody::new("not_found", "no profile picture"));
     }
     let conn = daemon.connector(&account).ok_or_else(|| ErrorBody::new("not_connected", "the account is not running"))?;
@@ -612,7 +612,7 @@ async fn fetch_file(daemon: &Arc<Daemon>, params: &Map<String, Value>) -> Result
             Some("image/png") => Some("png".into()),
             Some("image/webp") => Some("webp".into()),
             Some("video/mp4") => Some("mp4".into()),
-            Some("audio/ogg") | Some("audio/ogg; codecs=opus") => Some("ogg".into()),
+            Some("audio/ogg" | "audio/ogg; codecs=opus") => Some("ogg".into()),
             Some("application/pdf") => Some("pdf".into()),
             _ => None,
         })

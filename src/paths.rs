@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 fn home() -> PathBuf {
-    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
+    std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)
 }
 
 fn xdg(var: &str, fallback: &str) -> PathBuf {
@@ -47,7 +47,7 @@ pub fn runtime_dir() -> PathBuf {
     std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| std::env::temp_dir().join(format!("fili-im-{}", unsafe { libc::getuid() })))
+        .unwrap_or_else(|| std::env::temp_dir().join(format!("fili-im-{}", crate::sys::uid())))
         .join("fili-im")
 }
 
@@ -102,7 +102,7 @@ pub fn connectors() -> Vec<(String, PathBuf)> {
     for dir in connector_dirs() {
         let Ok(entries) = std::fs::read_dir(&dir) else { continue };
         let mut names: Vec<_> = entries.flatten().collect();
-        names.sort_by_key(|e| e.file_name());
+        names.sort_by_key(std::fs::DirEntry::file_name);
         for entry in names {
             let name = entry.file_name().to_string_lossy().into_owned();
             let Some(platform) = name.strip_prefix(PREFIX) else { continue };

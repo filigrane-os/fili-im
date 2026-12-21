@@ -5,8 +5,7 @@
 pub fn set(name: &str) {
     #[cfg(target_os = "linux")]
     if let Ok(c) = std::ffi::CString::new(name) {
-        // SAFETY: PR_SET_NAME reads a NUL-terminated string, which `c` is for the length of the call
-        unsafe { libc::prctl(libc::PR_SET_NAME, c.as_ptr() as libc::c_ulong, 0, 0, 0) };
+        crate::sys::set_thread_name(&c);
     }
     #[cfg(not(target_os = "linux"))]
     let _ = name;

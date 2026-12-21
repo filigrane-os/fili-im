@@ -16,7 +16,7 @@ DATADIR ?= $(PREFIX)/share
 TARGET_DIR ?= $(if $(CARGO_TARGET_DIR),$(CARGO_TARGET_DIR),target)
 PROGRAMS = fili-im fili-im-whatsapp fili-im-gmessages
 
-.PHONY: run build release test check fmt connectors connectors-release install install-data uninstall
+.PHONY: run build release test lint check fmt connectors connectors-release install install-data uninstall
 
 GO_BUILD = CGO_ENABLED=1 go build -trimpath -ldflags="-s -w"
 
@@ -67,6 +67,10 @@ test:
 	cd connectors/whatsapp && go test ./...
 	cd connectors/gmessages && go test ./...
 
+# The Rust rules (Cargo.toml [lints]: clippy pedantic, unsafe only in the FFI modules), warnings as errors
+lint:
+	cargo clippy --release --locked --all-targets -- -D warnings
+
 fmt:
 	cargo fmt
 	cd connectors/whatsapp && gofmt -w .
@@ -74,7 +78,7 @@ fmt:
 
 check: build
 	cargo fmt --check
-	cargo clippy --all-targets -- -D warnings
+	$(MAKE) lint
 	test -z "$$(cd connectors/whatsapp && gofmt -l .)"
 	cd connectors/whatsapp && go vet ./... && go test ./...
 	test -z "$$(cd connectors/gmessages && gofmt -l .)"

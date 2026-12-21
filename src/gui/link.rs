@@ -75,20 +75,17 @@ pub fn run(deliver: impl Fn(Incoming) + Send + 'static) {
     let mut started = false;
     let mut tries = 0u32;
     loop {
-        let stream = match UnixStream::connect(paths::socket()) {
-            Ok(stream) => stream,
-            Err(_) => {
-                // After a restart, the old daemon holds its instance lock while its connectors stop (a few seconds):
-                // a new one is tried every 2 s, one started too early exits at once
-                let restarting = RESTART.load(Ordering::SeqCst);
-                if !started || (restarting && tries.is_multiple_of(4)) {
-                    started = true;
-                    start_daemon();
-                }
-                tries += 1;
-                std::thread::sleep(Duration::from_millis(500));
-                continue;
+        let Ok(stream) = UnixStream::connect(paths::socket()) else {
+            // After a restart, the old daemon holds its instance lock while its connectors stop (a few seconds):
+            // a new one is tried every 2 s, one started too early exits at once
+            let restarting = RESTART.load(Ordering::SeqCst);
+            if !started || (restarting && tries.is_multiple_of(4)) {
+                started = true;
+                start_daemon();
             }
+            tries += 1;
+            std::thread::sleep(Duration::from_millis(500));
+            continue;
         };
         let Ok(read) = stream.try_clone() else { continue };
         let mut subscribe = stream.try_clone().expect("clone");
@@ -105,8 +102,10 @@ pub fn run(deliver: impl Fn(Incoming) + Send + 'static) {
             } else if let Some(id) = value.get("reply").and_then(Value::as_i64) {
                 let ok = value["ok"].as_bool() == Some(true);
                 let body = if ok { value["result"].to_string() } else { value["error"].to_string() };
-                if id > 0 {
-                    deliver(Incoming::Reply { id: id as i32, ok, body });
+                if let Ok(id) = i32::try_from(id)
+                    && id > 0
+                {
+                    deliver(Incoming::Reply { id, ok, body });
                 }
             }
         }

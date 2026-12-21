@@ -14,7 +14,7 @@ pub struct Recording {
 pub fn new_path() -> PathBuf {
     let dir = crate::paths::runtime_dir();
     let _ = crate::paths::private_dir(&dir);
-    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
     dir.join(format!("voice-{stamp}.ogg"))
 }
 
@@ -45,23 +45,21 @@ pub fn start(path: &Path) -> Option<Recording> {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn();
-    match encoder {
-        Ok(encoder) => Some(Recording { capture, encoder, path: path.to_owned() }),
-        Err(_) => {
-            let _ = capture.kill();
-            let _ = capture.wait();
-            None
-        }
+    if let Ok(encoder) = encoder {
+        Some(Recording { capture, encoder, path: path.to_owned() })
+    } else {
+        let _ = capture.kill();
+        let _ = capture.wait();
+        None
     }
 }
 
 impl Recording {
     /// Ends the capture; the encoder sees the end of its input and finishes the file. True when the file is complete.
     pub fn stop(mut self) -> bool {
-        // SAFETY: signalling a child process this value owns and has not waited for.
-        unsafe { libc::kill(self.capture.id() as i32, libc::SIGTERM) };
+        crate::sys::terminate(&self.capture);
         let _ = self.capture.wait();
-        self.encoder.wait().map(|s| s.success()).unwrap_or(false)
+        self.encoder.wait().is_ok_and(|s| s.success())
     }
 }
 
