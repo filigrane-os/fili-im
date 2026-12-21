@@ -107,7 +107,7 @@ impl Client {
         serde_json::from_str(&line).unwrap_or_else(|e| panic!("bad line {line:?}: {e}"))
     }
 
-    fn try_call(&mut self, method: &str, params: Value) -> Value {
+    fn try_call(&mut self, method: &str, params: &Value) -> Value {
         let id = self.next;
         self.next += 1;
         writeln!(self.writer, "{}", json!({"id": id, "method": method, "params": params})).unwrap();
@@ -122,10 +122,12 @@ impl Client {
         }
     }
 
+    // by value so that the tests read `c.call("status", json!({}))`
+    #[allow(clippy::needless_pass_by_value)]
     fn call(&mut self, method: &str, params: Value) -> Value {
-        let reply = self.try_call(method, params);
+        let mut reply = self.try_call(method, &params);
         assert_eq!(reply["ok"], true, "{method} failed: {reply}");
-        reply["result"].clone()
+        reply["result"].take()
     }
 
     fn wait_event(&mut self, pred: impl Fn(&Value) -> bool) -> Value {
@@ -141,7 +143,7 @@ impl Client {
     }
 
     /// Poll until `pred` holds on a call's result.
-    fn until(&mut self, method: &str, params: Value, pred: impl Fn(&Value) -> bool) -> Value {
+    fn until(&mut self, method: &str, params: &Value, pred: impl Fn(&Value) -> bool) -> Value {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             let result = self.call(method, params.clone());
@@ -162,6 +164,7 @@ fn chat_id(chats: &Value, title: &str) -> i64 {
 
 #[test]
 fn daemon_end_to_end() {
+    use std::os::unix::fs::PermissionsExt;
     let world = World::new();
     let daemon = world.daemon();
     let mut c = world.client();
@@ -169,7 +172,7 @@ fn daemon_end_to_end() {
     assert_eq!(c.call("hello", json!({}))["api"], 1);
     let platforms = c.call("platforms.list", json!({}));
     assert!(platforms.as_array().unwrap().iter().any(|p| p["platform"] == "fake"), "{platforms}");
-    let unknown = c.try_call("account.add", json!({"platform": "nope"}));
+    let unknown = c.try_call("account.add", &json!({"platform": "nope"}));
     assert_eq!(unknown["error"]["code"], "not_found");
 
     // Add and pair.
@@ -177,18 +180,17 @@ fn daemon_end_to_end() {
     let account = c.call("account.add", json!({"platform": "fake"}));
     assert_eq!(account["key"], "fake-1");
     c.wait_event(|e| e["event"] == "account" && e["account"]["state"] == "needs_pairing");
-    let refused = c.try_call("account.pair", json!({"account": "fake-1", "method": "password"}));
+    let refused = c.try_call("account.pair", &json!({"account": "fake-1", "method": "password"}));
     assert_eq!(refused["error"]["code"], "unsupported", "capabilities are a ceiling");
     c.call("account.pair", json!({"account": "fake-1"}));
     let pairing = c.wait_event(|e| e["event"] == "pairing");
     assert_eq!(pairing["data"], "FAKE-QR-1");
     c.wait_event(|e| e["event"] == "account" && e["account"]["state"] == "connected");
     let dir = world.home().join(".local/share/fili-im/accounts/fake-1");
-    use std::os::unix::fs::PermissionsExt;
     assert_eq!(std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700, "account directory is private");
 
     // History arrived, not counted as unread, titles resolved.
-    let chats = c.until("chats.list", json!({}), |r| r.as_array().is_some_and(|a| a.len() == 2));
+    let chats = c.until("chats.list", &json!({}), |r| r.as_array().is_some_and(|a| a.len() == 2));
     let paul = chat_id(&chats, "Paul");
     let family = chat_id(&chats, "Family");
     assert_eq!(c.call("status", json!({}))["unread"], 0);
@@ -199,15 +201,15 @@ fn daemon_end_to_end() {
     let id = sent["id"].as_i64().unwrap();
     c.wait_event(|e| e["event"] == "message" && e["message"]["id"] == id && e["message"]["state"] == "sent");
     c.wait_event(|e| e["event"] == "message" && e["message"]["text"]["plain"] == "Echo: On se voit à midi ?");
-    c.until("status", json!({}), |s| s["unread"] == 1);
+    c.until("status", &json!({}), |s| s["unread"] == 1);
     assert_eq!(world.alerts("messages.count"), "1\n");
     assert_eq!(world.alerts("messages"), "Paul\tEcho: On se voit à midi ?\n");
-    let empty = c.try_call("send", json!({"chat": paul, "text": "   "}));
+    let empty = c.try_call("send", &json!({"chat": paul, "text": "   "}));
     assert_eq!(empty["error"]["code"], "invalid");
 
     // Group: the sender prefixes the bar line.
     c.call("send", json!({"chat": family, "text": "Moi"}));
-    c.until("status", json!({}), |s| s["unread"] == 2);
+    c.until("status", &json!({}), |s| s["unread"] == 2);
     assert!(world.alerts("messages").starts_with("Family\tLéa: Echo: Moi\n"), "{}", world.alerts("messages"));
 
     // Read: unread drops, nothing sent to the platform unless asked.
@@ -242,23 +244,23 @@ fn daemon_end_to_end() {
     let own = c.call("presence.set", json!({"account": "fake-1", "state": "busy"}));
     assert_eq!(own["state"], "away");
     assert_eq!(own["accounts"]["fake-1"], "busy");
-    assert_eq!(c.try_call("presence.set", json!({"account": "nope", "state": "busy"}))["error"]["code"], "not_found");
-    assert_eq!(c.try_call("presence.set", json!({"state": "dnd"}))["error"]["code"], "invalid");
+    assert_eq!(c.try_call("presence.set", &json!({"account": "nope", "state": "busy"}))["error"]["code"], "not_found");
+    assert_eq!(c.try_call("presence.set", &json!({"state": "dnd"}))["error"]["code"], "invalid");
     c.call("presence.set", json!({"state": "busy"}));
     assert_eq!(c.call("presence.get", json!({}))["state"], "busy");
     assert_eq!(c.call("presence.get", json!({}))["accounts"]["fake-1"], "busy", "everyone follows the global state again");
-    assert_eq!(c.try_call("avatar.fetch", json!({"chat": paul}))["error"]["code"], "not_found");
+    assert_eq!(c.try_call("avatar.fetch", &json!({"chat": paul}))["error"]["code"], "not_found");
     assert_eq!(c.call("chat.media", json!({"chat": paul})), json!([]));
     c.call("presence.set", json!({"state": "offline"}));
-    c.until("accounts.list", json!({}), |a| a[0]["state"] == "offline");
+    c.until("accounts.list", &json!({}), |a| a[0]["state"] == "offline");
     c.call("presence.set", json!({"state": "away"}));
-    c.until("accounts.list", json!({}), |a| a[0]["state"] == "connected");
+    c.until("accounts.list", &json!({}), |a| a[0]["state"] == "connected");
 
     // Restart: data stays, the account reconnects without pairing.
     daemon.stop(&mut c);
     let daemon = world.daemon();
     let mut c = world.client();
-    c.until("accounts.list", json!({}), |a| a[0]["state"] == "connected");
+    c.until("accounts.list", &json!({}), |a| a[0]["state"] == "connected");
     let chats = c.call("chats.list", json!({}));
     assert_eq!(chats.as_array().unwrap().len(), 2);
 
@@ -279,7 +281,7 @@ fn the_command_line_sends_a_file() {
     c.call("account.add", json!({"platform": "fake"}));
     c.call("account.pair", json!({"account": "fake-1"}));
     c.wait_event(|e| e["event"] == "account" && e["account"]["state"] == "connected");
-    let chats = c.until("chats.list", json!({}), |r| r.as_array().is_some_and(|a| a.len() == 2));
+    let chats = c.until("chats.list", &json!({}), |r| r.as_array().is_some_and(|a| a.len() == 2));
     let paul = chat_id(&chats, "Paul");
     let file = world.root.join("report.pdf");
     std::fs::write(&file, b"%PDF-1.7").unwrap();
@@ -353,7 +355,7 @@ fn a_crashed_connector_restarts_and_the_outbox_waits() {
     let mut c = world.client();
     c.call("subscribe", json!({}));
     c.call("account.add", json!({"platform": "fake"}));
-    let chats = c.until("chats.list", json!({}), |r| r.as_array().is_some_and(|a| a.len() == 2));
+    let chats = c.until("chats.list", &json!({}), |r| r.as_array().is_some_and(|a| a.len() == 2));
     let paul = chat_id(&chats, "Paul");
     // The crash: the account says so, and a message sent meanwhile stays in the outbox.
     c.wait_event(|e| e["event"] == "account" && e["account"]["state"] == "error");

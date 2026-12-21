@@ -72,6 +72,8 @@ fn attachment(request: &str) -> Option<String> {
 pub fn attach(chat: i64, files: &[PathBuf]) -> Result<(), String> {
     show_window(&[]);
     for file in files {
+        // Debug on purpose: the refused names hold a tab or a newline, which it shows escaped
+        #[allow(clippy::unnecessary_debug_formatting)]
         let path =
             file.to_str().filter(|p| !p.contains(['\n', '\t'])).ok_or_else(|| format!("unsupported file name: {file:?}"))?;
         request(None, &format!("attach\t{chat}\t{path}\n"))?;
@@ -113,9 +115,10 @@ fn answer(request: &str) -> (String, Option<String>) {
         };
     }
     if verb == "pick" {
-        return match is_open_chat(&format!("open-chat:{name}")) {
-            true => ("{\"ok\":true}".into(), Some(format!("pick:{name}"))),
-            false => ("{\"ok\":false,\"error\":\"not a conversation\"}".into(), None),
+        return if is_open_chat(&format!("open-chat:{name}")) {
+            ("{\"ok\":true}".into(), Some(format!("pick:{name}")))
+        } else {
+            ("{\"ok\":false,\"error\":\"not a conversation\"}".into(), None)
         };
     }
     if verb == "reveal" {

@@ -54,6 +54,8 @@ pub enum Style {
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
+// the wire format of a connector's capabilities: each flag is a field of the protocol
+#[allow(clippy::struct_excessive_bools)]
 pub struct Capabilities {
     pub pairing: Vec<String>,
     pub message_kinds: Vec<String>,
@@ -481,6 +483,15 @@ pub enum Incoming {
     Unknown(String),
     /// Not a protocol line at all.
     Invalid(String),
+}
+
+/// `bytes` as lowercase hexadecimal, two digits a byte (ids and tokens).
+pub fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    bytes.iter().fold(String::with_capacity(bytes.len() * 2), |mut out, b| {
+        let _ = write!(out, "{b:02x}");
+        out
+    })
 }
 
 pub fn parse_line(line: &str) -> Incoming {

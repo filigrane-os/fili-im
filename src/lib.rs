@@ -13,6 +13,9 @@ pub mod protocol;
 pub mod rolodex;
 pub mod save;
 pub mod store;
+// The FFI calls without a safe wrapper (libc, a Qt symbol): the only unsafe code outside the cxx-qt bridge
+#[allow(unsafe_code)]
+pub mod sys;
 pub mod voice;
 pub mod window;
 pub mod window_parts;

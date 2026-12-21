@@ -50,7 +50,7 @@ impl Client {
     }
 
     /// Call a method; events that arrive meanwhile (after `subscribe`) are dropped.
-    pub fn call(&mut self, method: &str, params: Value) -> Result<Value> {
+    pub fn call(&mut self, method: &str, params: &Value) -> Result<Value> {
         let id = self.next;
         self.next += 1;
         let mut line = json!({"id": id, "method": method, "params": params}).to_string();

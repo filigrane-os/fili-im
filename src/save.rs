@@ -1,4 +1,4 @@
-//! "Save to Downloads" of a received file: a copy in the user's download folder (XDG_DOWNLOAD_DIR of
+//! "Save to Downloads" of a received file: a copy in the user's download folder (`XDG_DOWNLOAD_DIR` of
 //! `~/.config/user-dirs.dirs`, else ~/Downloads), under the file's name with an extension from its type when the platform
 //! gave none, and never over an existing file ("photo (2).jpg").
 
@@ -15,15 +15,15 @@ pub fn to_downloads(src: &Path, name: &str, mime: &str) -> std::io::Result<PathB
 }
 
 fn download_dir() -> PathBuf {
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp"));
-    let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
+    let home = std::env::var_os("HOME").map_or_else(|| PathBuf::from("/tmp"), PathBuf::from);
+    let config = std::env::var_os("XDG_CONFIG_HOME").map_or_else(|| home.join(".config"), PathBuf::from);
     fs::read_to_string(config.join("user-dirs.dirs"))
         .ok()
         .and_then(|text| user_dir(&text, &home))
         .unwrap_or_else(|| home.join("Downloads"))
 }
 
-/// XDG_DOWNLOAD_DIR="$HOME/…" of user-dirs.dirs
+/// `XDG_DOWNLOAD_DIR="$HOME`/…" of user-dirs.dirs
 fn user_dir(text: &str, home: &Path) -> Option<PathBuf> {
     let line = text.lines().map(str::trim).find(|l| l.starts_with("XDG_DOWNLOAD_DIR="))?;
     let value = line["XDG_DOWNLOAD_DIR=".len()..].trim_matches('"');
@@ -81,6 +81,8 @@ fn free_path(dir: &Path, name: &str) -> PathBuf {
     let p = Path::new(name);
     let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or(name);
     let ext = p.extension().and_then(|e| e.to_str()).map(|e| format!(".{e}")).unwrap_or_default();
+    // a free name always comes: the directory holds finitely many files
+    #[allow(clippy::maybe_infinite_iter)]
     (2..).map(|n| dir.join(format!("{stem} ({n}){ext}"))).find(|c| !c.exists()).unwrap()
 }
 
