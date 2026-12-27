@@ -174,11 +174,16 @@ ApplicationWindow {
     }
     property var presenceAccounts: ({})      // account key -> its effective state
     function presenceOf(key) { return presenceAccounts[key] || presence; }
+    // A menu at a point of the window: a theme may inset the content ([decor] window_top, window_frame), where the menu is
+    function openMenuAt(menu, x, y, entries) {
+        const p = menu.mapFromItem(null, x, y);
+        menu.openAt(p.x, p.y, entries);
+    }
     // `account`: the choices for one account (the menu of the sidebar), none: for everyone
     function openStatusMenu(x, y, account) {
         const cur = account ? presenceOf(account) : presence;
         statusMenu.account = account || "";
-        statusMenu.openAt(x, y, presences.map(s => ({ id: s, label: (s === cur ? "● " : "○ ") + presenceLabel(s) })));
+        openMenuAt(statusMenu, x, y, presences.map(s => ({ id: s, label: (s === cur ? "● " : "○ ") + presenceLabel(s) })));
     }
 
     // ---- Context menus (right click): a conversation of the list, an account or the inbox of the sidebar ------------
@@ -197,7 +202,7 @@ ApplicationWindow {
         entries.push({ id: "info", label: Conversations.tr("Contact Info…") });
         entries.push({ id: "find", label: Conversations.tr("Find in Conversation…") });
         menuKind = "chat"; menuTarget = { id: row.id, members: members };
-        ctxMenu.openAt(x, y, entries);
+        openMenuAt(ctxMenu, x, y, entries);
     }
     function openAccountMenu(a, x, y) {
         const cur = presenceOf(a.key);
@@ -208,7 +213,7 @@ ApplicationWindow {
         else if (cur !== "offline") entries.push({ id: "reconnect", label: Conversations.tr("Reconnect") });
         entries.push({ id: "remove", label: Conversations.tr("Remove Account…") });
         menuKind = "account"; menuTarget = a; menuPos = Qt.point(x, y);
-        ctxMenu.openAt(x, y, entries);
+        openMenuAt(ctxMenu, x, y, entries);
     }
     // Add Account: the installed connectors (a single one is added at once)
     function addAccount(x, y) {
@@ -216,7 +221,7 @@ ApplicationWindow {
             const ps = list.map(p => p.platform).filter(p => p !== "fake");
             if (ps.length === 1) return linkAccount(ps[0]);
             menuKind = "add"; menuTarget = null;
-            ctxMenu.openAt(x, y, ps.map(p => ({ id: p, label: platformName(p) })));
+            openMenuAt(ctxMenu, x, y, ps.map(p => ({ id: p, label: platformName(p) })));
         });
     }
     // The pairing dialog opens at once (waiting for the code), then shows what the daemon sends
@@ -227,7 +232,7 @@ ApplicationWindow {
     function linkAccount(platform) { rpc("account.add", { platform: platform }, a => startPairing(a.key)); }
     function openInboxMenu(x, y) {
         menuKind = "inbox"; menuTarget = null;
-        ctxMenu.openAt(x, y, [{ id: "read", label: Conversations.tr("Mark All as Read") }]);
+        openMenuAt(ctxMenu, x, y, [{ id: "read", label: Conversations.tr("Mark All as Read") }]);
     }
     function markAllRead(list) { list.filter(c => c.unread > 0).forEach(c => rpc("mark_read", { chat: c.id, receipt: true })); }
     function runContext(id) {
@@ -250,7 +255,7 @@ ApplicationWindow {
             else if (id === "remove") {
                 // Second step: removing unlinks the device and deletes the local history, so ask once
                 const pos = menuPos;
-                Qt.callLater(() => { menuKind = "remove"; menuTarget = t; ctxMenu.openAt(pos.x, pos.y, [
+                Qt.callLater(() => { menuKind = "remove"; menuTarget = t; openMenuAt(ctxMenu, pos.x, pos.y, [
                     { id: "confirm", label: Conversations.tr("Remove and Delete Its Messages"), danger: true },
                     { id: "cancel", label: Conversations.tr("Cancel") }]); });
             }
