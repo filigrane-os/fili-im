@@ -477,7 +477,7 @@ Rectangle {
         delegate: Item {
             id: item
             // The hovered message (and its action bar) is drawn above the others, whatever the order they were built in
-            z: hover.hovered || toolsHover.hovered ? 100 : 1
+            z: tools.shown ? 100 : 1
             required property var msg
             readonly property var modelData: msg
             required property int index
@@ -553,10 +553,11 @@ Rectangle {
             }
             // Actions shown while the pointer is over the message, on its bubble
             HoverHandler { id: hover; onHoveredChanged: { if (hovered) view.hoverId = item.modelData.id; else if (view.hoverId === item.modelData.id) view.hoverId = 0; } }
-            Rectangle {
+            HoverBar {
                 id: tools
+                over: hover
                 readonly property var m: item.modelData
-                visible: (hover.hovered || toolsHover.hovered) && !m.deleted
+                allowed: !m.deleted
                 opacity: visible ? 1 : 0
                 height: 26
                 width: toolsRow.width + 4
@@ -568,7 +569,6 @@ Rectangle {
                 y: bubble.y - 20
                 x: m.from_me ? bubble.x + bubble.width - width - 4 : bubble.x + 4
                 z: 5
-                HoverHandler { id: toolsHover }
                 Row {
                     id: toolsRow
                     x: 2
