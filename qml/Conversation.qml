@@ -20,9 +20,11 @@ Rectangle {
     property bool more: false
     property bool loading: false
     // ---- The "Text" view and the picking of messages ------------------------------------------------------------------
-    // Text: the conversation as one text, a selection runs over any number of messages. Bubbles: a check on each message
-    // (hover, or the Select entry of its menu), Shift+click for a range, then Copy.
+    // Text: the conversation as one text, a selection runs over any number of messages. Bubbles: Select in the menu of a
+    // message, then a check shows on every one; Shift+click for a range, then Copy.
     property bool textMode: false
+    // A background other than the one of the theme
+    readonly property bool papered: { const c = win.current ? wallpapers.of(win.groupIds(win.current)) : wallpapers.none; return c.pattern !== "plain" || c.bg !== ""; }
     FiliPicker { id: picker }
     function senderOf(m) { return m.from_me ? Conversations.tr("Me") : (m.sender_name || m.sender || (person ? person.title : "")); }
     function bodyOf(m) { return m.text.plain !== "" ? m.text.plain : (m.media ? "[" + Conversations.tr("Attachment") + "]" : ""); }
@@ -152,31 +154,60 @@ Rectangle {
         Qt.callLater(() => list_.toEnd());
         unseen = 0;
     }
+    // What `messages` shows, as a key of the cache
+    property string shownKey: ""
+    readonly property int page: 60
+    // The rows that differ are changed in place: the other bubbles stay as they are
+    function show(next) {
+        const old = messages.slice(), kept = new Set(next.map(m => m.id));
+        incremental = true;
+        messages = next;
+        incremental = false;
+        for (let i = old.length - 1; i >= 0; i--) if (!kept.has(old[i].id)) { old.splice(i, 1); msgModel.remove(i); }
+        next.forEach((m, i) => {
+            if (!old[i] || old[i].id !== m.id) { old.splice(i, 0, m); msgModel.insert(i, { msg: m }); }
+            else if (old[i] !== m) msgModel.set(i, { msg: m });
+        });
+        if (msgModel.count !== next.length) rebuildModel();
+    }
+    // A conversation shown before comes back at once from the cache; the answer of the daemon then only changes what differs
     function load() {
-        messages = [];
+        messageCache.store(shownKey, messages, more);
+        const id = win.current, scope = win.scope, ids = win.current ? win.scopeIds() : [];
+        shownKey = ids.join(",");
+        const known = messageCache.recall(shownKey);
+        messages = known ? known.messages : [];
+        more = known ? known.more : false;
         unseen = 0;
-        more = false;
-        if (!win.current) return;
-        const id = win.current, scope = win.scope, ids = win.scopeIds();
+        if (!id) return;
+        if (known && !pendingReveal) toLatest();
         loading = true;
-        let waiting = ids.length, acc = [], anyMore = false;
+        let waiting = ids.length, answers = [];
         const done = () => {
             if (--waiting > 0) return;
             loading = false;
             if (id !== win.current || scope !== win.scope) return;
-            messages = sortMessages(acc);
-            more = anyMore;
+            const next = known ? messageCache.merge(messages, answers, page) : null;
+            if (next) {
+                if (next.length !== messages.length || next.some((m, i) => m !== messages[i])) {
+                    show(next);
+                    if (list_.follow && !pendingReveal) toLatest();
+                }
+            } else {
+                messages = sortMessages(answers.reduce((all, a) => all.concat(a.list), []));
+                more = answers.some(a => a.list.length >= page);
+                if (!pendingReveal) toLatest();
+            }
             if (pendingReveal) {
                 const id = pendingReveal;
                 pendingReveal = 0;
                 unseen = 0;
                 revealMessage(id);
-            } else toLatest();
+            }
         };
         // Every conversation of the person is read and mixed by date
-        ids.forEach(cid => win.rpc("messages.list", { chat: cid, limit: 60 }, list => {
-            acc = acc.concat(list);
-            if (list.length >= 60) anyMore = true;
+        ids.forEach(cid => win.rpc("messages.list", { chat: cid, limit: page }, list => {
+            answers.push({ chat: cid, list: list });
             done();
         }, done));
     }
@@ -438,6 +469,22 @@ Rectangle {
     }
     Shortcut { sequences: [StandardKey.Cancel]; enabled: picker.count > 0 && view.visible; onActivated: picker.clear() }
 
+    // The background of this conversation, under the messages
+    Wallpaper {
+        visible: list_.visible
+        anchors.fill: list_
+        choice: win.current ? wallpapers.of(win.groupIds(win.current)) : wallpapers.none
+        // Right click beside the messages (the list lets that button through, a bubble has its own menu)
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.RightButton
+            onClicked: m => {
+                const p = mapToItem(view, m.x, m.y);
+                menu.message = null;
+                menu.openAt(p.x, p.y, [{ id: "background", label: Conversations.tr("Conversation Background…") }]);
+            }
+        }
+    }
     ListView {
         id: list_
         visible: win.current !== 0 && !view.textMode
@@ -486,14 +533,24 @@ Rectangle {
             readonly property bool sameSender: previous && !newDay && previous.from_me === modelData.from_me && previous.sender === modelData.sender
             width: list_.width
             height: bubble.height + (newDay ? 34 : 0) + (sameSender ? 0 : 6)
+            // The day stays readable over a background
+            Rectangle {
+                visible: item.newDay && view.papered
+                anchors.centerIn: dayText
+                width: dayText.implicitWidth + 2 * FiliTheme.space2
+                height: dayText.implicitHeight + 4
+                radius: FiliTheme.radiusControl
+                color: FiliTheme.surface
+            }
             Text {
+                id: dayText
                 visible: item.newDay
                 anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 8 }
                 text: view.dayLabel(item.modelData.timestamp)
                 font.family: FiliTheme.font
                 font.pixelSize: FiliTheme.sizeSmall
                 font.weight: FiliTheme.weightAccent
-                color: FiliTheme.muted
+                color: view.papered ? FiliTheme.textSecondary : FiliTheme.muted
             }
             // A picked message
             Rectangle { visible: picker.has(item.modelData.id); anchors.fill: parent; color: FiliTheme.alpha(FiliTheme.accentColor, 0.14) }
@@ -502,6 +559,7 @@ Rectangle {
                 y: (item.newDay ? 34 : 0) + (item.sameSender ? 0 : 6)
                 message: item.modelData
                 highlighted: item.modelData.id === view.highlightId
+                outlined: view.papered
                 showPlatform: win.scope === 0 && win.grouped
                 showSender: view.group && !item.modelData.from_me && !item.sameSender
                 quoted: item.modelData.reply_to ? view.byNative(item.modelData.reply_to) : null
@@ -521,10 +579,10 @@ Rectangle {
                 acceptedButtons: Qt.LeftButton
                 onClicked: m => (m.modifiers & Qt.ShiftModifier) ? picker.extend(item.index, i => view.messages[i] ? view.messages[i].id : null) : picker.toggle(item.modelData.id, item.index)
             }
-            // The check: on the left of the message while the pointer is over it, or while messages are picked
+            // The check: on the left of every message, only while messages are picked (the first one by its menu)
             Rectangle {
                 id: pickDot
-                visible: hover.hovered || picker.count > 0
+                visible: picker.count > 0
                 readonly property bool on: picker.has(item.modelData.id)
                 x: 4
                 y: bubble.y + 6
@@ -569,37 +627,43 @@ Rectangle {
                 y: bubble.y - 20
                 x: m.from_me ? bubble.x + bubble.width - width - 4 : bubble.x + 4
                 z: 5
-                Row {
+                // Made the first time the pointer comes over the message: five buttons per message are slow to create
+                property bool used: false
+                onShownChanged: if (shown) used = true
+                Loader {
                     id: toolsRow
                     x: 2
                     y: 1
-                    FiliIconButton {
-                        visible: view.capsFor(tools.m).replies
-                        name: "reply"
-                        tip: Conversations.tr("Reply")
-                        onClicked: { win.targetPick = tools.m.chat; win.replyTo = tools.m; composer.focusInput(); }
-                    }
-                    FiliIconButton {
-                        name: "forward"
-                        tip: Conversations.tr("Forward")
-                        onClicked: win.forwardMessage(tools.m)
-                    }
-                    FiliIconButton {
-                        visible: view.canReact(tools.m)
-                        name: "smile"
-                        tip: Conversations.tr("React")
-                        onClicked: { const p = tools.mapToItem(view, 0, tools.height); view.openMenu(tools.m, p.x, p.y, "react"); }
-                    }
-                    FiliIconButton {
-                        visible: tools.m.media !== null && tools.m.media !== undefined
-                        name: "download"
-                        tip: Conversations.tr("Save to Downloads")
-                        onClicked: win.saveMedia(tools.m)
-                    }
-                    FiliIconButton {
-                        name: "more"
-                        tip: Conversations.tr("More")
-                        onClicked: { const p = tools.mapToItem(view, 0, tools.height); view.openMenu(tools.m, p.x, p.y, "all"); }
+                    active: tools.used
+                    sourceComponent: Row {
+                        FiliIconButton {
+                            visible: view.capsFor(tools.m).replies
+                            name: "reply"
+                            tip: Conversations.tr("Reply")
+                            onClicked: { win.targetPick = tools.m.chat; win.replyTo = tools.m; composer.focusInput(); }
+                        }
+                        FiliIconButton {
+                            name: "forward"
+                            tip: Conversations.tr("Forward")
+                            onClicked: win.forwardMessage(tools.m)
+                        }
+                        FiliIconButton {
+                            visible: view.canReact(tools.m)
+                            name: "smile"
+                            tip: Conversations.tr("React")
+                            onClicked: { const p = tools.mapToItem(view, 0, tools.height); view.openMenu(tools.m, p.x, p.y, "react"); }
+                        }
+                        FiliIconButton {
+                            visible: tools.m.media !== null && tools.m.media !== undefined
+                            name: "download"
+                            tip: Conversations.tr("Save to Downloads")
+                            onClicked: win.saveMedia(tools.m)
+                        }
+                        FiliIconButton {
+                            name: "more"
+                            tip: Conversations.tr("More")
+                            onClicked: { const p = tools.mapToItem(view, 0, tools.height); view.openMenu(tools.m, p.x, p.y, "all"); }
+                        }
                     }
                 }
             }
@@ -689,6 +753,7 @@ Rectangle {
         onActivated: id => {
             const m = message;
             if (id.startsWith("target:")) { win.targetPick = parseInt(id.slice(7)); composer.focusInput(); return; }
+            if (id === "background") { win.chooseBackground(win.current); return; }
             if (id === "react-more") win.pickEmoji(m);
             else if (id === "open") win.quickLook(m.id);
             else if (id === "save") win.saveMedia(m);

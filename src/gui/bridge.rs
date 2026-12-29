@@ -103,6 +103,11 @@ pub mod qobject {
         #[cxx_name = "voiceFinished"]
         fn voice_finished(self: Pin<&mut Conversations>, path: &QString, ok: bool);
         // Open Graph data of a link (title, description, image, site) for a message: the answer comes as `linkPreview`
+        // The preview kept from an earlier time (JSON), empty when there is none
+        #[qinvokable]
+        #[cxx_name = "knownPreview"]
+        fn known_preview(self: &Conversations, url: &QString) -> QString;
+
         #[qinvokable]
         #[cxx_name = "previewLink"]
         fn preview_link(self: Pin<&mut Conversations>, url: &QString) -> i32;
@@ -339,6 +344,10 @@ impl qobject::Conversations {
         crate::voice::discard(std::path::Path::new(&path.to_string()));
     }
 
+    pub fn known_preview(&self, url: &QString) -> QString {
+        crate::previews::known(&url.to_string()).map_or_else(QString::default, |v| QString::from(v.to_string().as_str()))
+    }
+
     pub fn preview_link(self: Pin<&mut Self>, url: &QString) -> i32 {
         use std::sync::atomic::{AtomicI32, Ordering};
         static NEXT: AtomicI32 = AtomicI32::new(1);
@@ -350,7 +359,11 @@ impl qobject::Conversations {
             static CACHE: std::sync::Mutex<Option<std::collections::HashMap<String, String>>> = std::sync::Mutex::new(None);
             let cached = CACHE.lock().unwrap().get_or_insert_with(Default::default).get(&url).cloned();
             let json = cached.unwrap_or_else(|| {
-                let json = crate::preview::fetch(&url).map_or_else(|| "{}".to_string(), |v| v.to_string());
+                let found = crate::preview::fetch(&url);
+                if let Some(preview) = &found {
+                    crate::previews::remember(&url, preview);
+                }
+                let json = found.map_or_else(|| "{}".to_string(), |v| v.to_string());
                 CACHE.lock().unwrap().get_or_insert_with(Default::default).insert(url.clone(), json.clone());
                 json
             });

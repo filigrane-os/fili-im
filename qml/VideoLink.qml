@@ -19,11 +19,15 @@ Item {
     // Where it starts (ms): Quick Look continues where the bubble stopped
     property int startAt: 0
     property bool resumed: false
-    readonly property int position: player.position
+    // Made by the first play, never before: a player opens the media backend and the audio devices, and a conversation may
+    // show many videos
+    readonly property var player: loader.item ? loader.item.player : null
+    readonly property int position: player ? player.position : 0
+    readonly property int duration: player ? player.duration : 0
     signal expand(int position)
-    readonly property bool playing: player.playbackState === MediaPlayer.PlayingState
+    readonly property bool playing: player !== null && player.playbackState === MediaPlayer.PlayingState
     // Looking the stream up, or the player waiting for data: the loader shows, the play button does not
-    readonly property bool waiting: phase === "resolving" || (phase === "ready" && (player.mediaStatus === MediaPlayer.NoMedia || player.mediaStatus === MediaPlayer.LoadingMedia || player.mediaStatus === MediaPlayer.StalledMedia || player.mediaStatus === MediaPlayer.BufferingMedia))
+    readonly property bool waiting: phase === "resolving" || (phase === "ready" && player !== null && (player.mediaStatus === MediaPlayer.NoMedia || player.mediaStatus === MediaPlayer.LoadingMedia || player.mediaStatus === MediaPlayer.StalledMedia || player.mediaStatus === MediaPlayer.BufferingMedia))
 
     function start() {
         if (phase === "resolving") return;
@@ -39,6 +43,7 @@ Item {
     }
     function playSource(address) {
         if (!address) { phase = "error"; return; }
+        loader.active = true;
         player.source = address;
         phase = "ready";
         player.play();
@@ -60,10 +65,10 @@ Item {
         if (phase === "idle" || phase === "error") start();
         else if (playing) player.pause(); else player.play();
     }
-    function pause() { player.pause(); }
-    function stop() { player.stop(); player.source = ""; phase = "idle"; }
-    onUrlChanged: { player.stop(); player.source = ""; phase = "idle"; if (autoplay && url !== "") start(); }
-    onMessageChanged: { player.stop(); player.source = ""; phase = "idle"; }
+    function pause() { if (player) player.pause(); }
+    function stop() { if (player) { player.stop(); player.source = ""; } phase = "idle"; }
+    onUrlChanged: { stop(); if (autoplay && url !== "") start(); }
+    onMessageChanged: stop()
     Component.onCompleted: if (autoplay && url !== "") start()
     // Full-size use (Quick Look): plays when it becomes visible, stops when it is closed
     onAutoplayChanged: { if (autoplay && url !== "" && phase === "idle") start(); else if (!autoplay && !compact) stop(); }
@@ -74,23 +79,10 @@ Item {
             if (id !== v.rid) return;
             let r = {};
             try { r = JSON.parse(json); } catch (e) { }
-            if (r.stream) { player.source = r.stream; v.phase = "ready"; player.play(); }
+            if (r.stream) v.playSource(r.stream);
             else { v.phase = "error"; v.error = r.error || ""; }
         }
     }
-    MediaDevices { id: outputs }
-    MediaPlayer {
-        id: player
-        videoOutput: out
-        // Follows the default output of the system (a fixed AudioOutput keeps the one it found when it was created)
-        audioOutput: AudioOutput { device: outputs.defaultAudioOutput }
-        onErrorOccurred: (e, text) => {
-            if (v.message > 0 && String(player.source).indexOf("http") === 0) { v.fetchThenPlay(); return; }
-            v.phase = "error"; v.error = text;
-        }
-        onMediaStatusChanged: if (mediaStatus === MediaPlayer.LoadedMedia && v.startAt > 0 && !v.resumed) { v.resumed = true; player.position = v.startAt; }
-    }
-
     Rectangle { anchors.fill: parent; color: "black"; radius: v.compact ? FiliTheme.radiusControl : 0 }
     Image {
         anchors.fill: parent
@@ -99,11 +91,32 @@ Item {
         fillMode: v.compact ? Image.PreserveAspectCrop : Image.PreserveAspectFit
         asynchronous: true
     }
-    VideoOutput { id: out; anchors.fill: parent; visible: v.phase === "ready" }
+    Loader {
+        id: loader
+        anchors.fill: parent
+        active: false
+        visible: v.phase === "ready"
+        sourceComponent: Item {
+            property alias player: media
+            MediaDevices { id: outputs }
+            MediaPlayer {
+                id: media
+                videoOutput: out
+                // Follows the default output of the system (a fixed AudioOutput keeps the one it found when it was created)
+                audioOutput: AudioOutput { device: outputs.defaultAudioOutput }
+                onErrorOccurred: (e, text) => {
+                    if (v.message > 0 && String(media.source).indexOf("http") === 0) { v.fetchThenPlay(); return; }
+                    v.phase = "error"; v.error = text;
+                }
+                onMediaStatusChanged: if (mediaStatus === MediaPlayer.LoadedMedia && v.startAt > 0 && !v.resumed) { v.resumed = true; media.position = v.startAt; }
+            }
+            VideoOutput { id: out; anchors.fill: parent }
+        }
+    }
 
     // Play button, loading and failure
     Rectangle {
-        visible: v.phase === "idle" || (v.phase === "ready" && !v.waiting && !v.playing && player.position === 0)
+        visible: v.phase === "idle" || (v.phase === "ready" && !v.waiting && !v.playing && v.position === 0)
         anchors.centerIn: parent
         width: v.compact ? 44 : 64
         height: width
@@ -161,11 +174,11 @@ Item {
             height: 3
             radius: 1.5
             color: Qt.rgba(1, 1, 1, 0.3)
-            Rectangle { width: player.duration > 0 ? parent.width * player.position / player.duration : 0; height: parent.height; radius: 1.5; color: FiliTheme.accentColor }
+            Rectangle { width: v.duration > 0 ? parent.width * v.position / v.duration : 0; height: parent.height; radius: 1.5; color: FiliTheme.accentColor }
             MouseArea {
                 anchors { fill: parent; topMargin: -8; bottomMargin: -8 }
-                onPressed: mouse => player.position = Math.max(0, Math.min(1, mouse.x / width)) * player.duration
-                onPositionChanged: mouse => { if (pressed) player.position = Math.max(0, Math.min(1, mouse.x / width)) * player.duration; }
+                onPressed: mouse => { if (v.player) v.player.position = Math.max(0, Math.min(1, mouse.x / width)) * v.duration; }
+                onPositionChanged: mouse => { if (pressed && v.player) v.player.position = Math.max(0, Math.min(1, mouse.x / width)) * v.duration; }
             }
         }
     }
@@ -174,6 +187,6 @@ Item {
         anchors { top: parent.top; right: parent.right; margins: FiliTheme.space1 }
         name: "maximize"
         tip: Conversations.tr("Open in Quick Look")
-        onClicked: { const at = player.position; player.pause(); v.expand(at); }
+        onClicked: { const at = v.position; v.pause(); v.expand(at); }
     }
 }

@@ -125,6 +125,14 @@ ApplicationWindow {
         Component.onCompleted: load(Conversations.uiGet("person_tabs"))
         onChanged: json => Conversations.uiSet("person_tabs", json)
     }
+    // The background of each conversation, kept across sessions
+    MessageCache { id: messageCache }
+    Wallpapers {
+        id: wallpapers
+        Component.onCompleted: load(Conversations.uiGet("wallpapers"))
+        onChanged: json => Conversations.uiSet("wallpapers", json)
+    }
+    function chooseBackground(id) { if (id) wallpaperDialog.show(groupIds(id)); }
     function groupUnread(id) { return groupIds(id).reduce((n, x) => { const c = chatById(x); return n + (c && c.unread > 0 ? c.unread : 0); }, 0); }
     // The list: a person with several conversations is one row (the latest message, all the unread)
     readonly property var rows: {
@@ -201,6 +209,7 @@ ApplicationWindow {
         entries.push({ id: members.some(c => c.pinned) ? "unpin" : "pin", label: members.some(c => c.pinned) ? Conversations.tr("Unpin") : Conversations.tr("Pin to the Top") });
         entries.push({ id: "info", label: Conversations.tr("Contact Info…") });
         entries.push({ id: "find", label: Conversations.tr("Find in Conversation…") });
+        entries.push({ id: "background", label: Conversations.tr("Conversation Background…") });
         menuKind = "chat"; menuTarget = { id: row.id, members: members };
         openMenuAt(ctxMenu, x, y, entries);
     }
@@ -245,6 +254,7 @@ ApplicationWindow {
             else if (id.startsWith("mute:")) { const ms = parseInt(id.slice(5)); t.members.forEach(c => rpc("chat.mute", { chat: c.id, until: ms < 0 ? -1 : Date.now() + ms })); }
             else if (id === "pin" || id === "unpin") t.members.forEach(c => rpc("chat.pin", { chat: c.id, pinned: id === "pin" }));
             else if (id === "info") { openChat(t.id); showContact(chatById(t.id)); }
+            else if (id === "background") { openChat(t.id); chooseBackground(t.id); }
             else if (id === "find") { openChat(t.id); Qt.callLater(() => conversation.openFind()); }
         } else if (menuKind === "account") {
             if (id.startsWith("st:")) rpc("presence.set", { account: t.key, state: id.slice(3) });
@@ -287,7 +297,7 @@ ApplicationWindow {
     }
     function showContact(chat) { contactCard.show(); }
     // Quick Look on the media of the open conversation
-    readonly property bool overlayOpen: quickLookCard.visible || contactCard.visible || switchCard.visible || emojiPicker.visible || aboutCard.visible || shortcutsCard.visible || pairDialog.visible || ctxMenu.visible || statusMenu.visible
+    readonly property bool overlayOpen: wallpaperDialog.visible || quickLookCard.visible || contactCard.visible || switchCard.visible || emojiPicker.visible || aboutCard.visible || shortcutsCard.visible || pairDialog.visible || ctxMenu.visible || statusMenu.visible
     // Where each video page was left in a bubble (ms): Quick Look continues from there; opening it stops the bubbles
     property var videoPositions: ({})
     signal stopInline()
@@ -543,6 +553,7 @@ ApplicationWindow {
             else if (name === "quick-look") conversation.quickLookLast();
             else if (name === "record-voice") conversation.toggleRecording();
             else if (name === "contact-info") { const c = chatById(current); if (c) showContact(c); }
+            else if (name === "chat-background") chooseBackground(current);
             else if (name === "add-account") addAccount(win.width / 2 - 80, win.height / 3);
             else if (name === "pair") sidebar.pairFirst();
             else if (name === "new-conversation") switchCard.show();
@@ -834,6 +845,7 @@ ApplicationWindow {
     ShortcutsCard { id: shortcutsCard; anchors.fill: parent }
     SwitchCard { id: switchCard; anchors.fill: parent; onForwardTo: (m, chat) => win.sendForward(m, chat) }
     ContactCard { id: contactCard; anchors.fill: parent }
+    WallpaperDialog { id: wallpaperDialog }
     QuickLook { id: quickLookCard; anchors.fill: parent }
     FiliMenu {
         id: statusMenu

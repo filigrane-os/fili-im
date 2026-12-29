@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.15.0
+
+- Coming back to a conversation shows it at once, pictures included: it was emptied and read again each time. Only what
+  changed meanwhile is updated.
+- A conversation opens faster, above all with videos and links in it: the players and the buttons of a message are made when
+  they are used, not for every message.
+- Link previews are kept for 30 days (`~/.local/state/fili-im/previews.json`): they show at once when the window is opened
+  again, without asking the site again, and the messages no longer move when their picture arrives.
+- A preview that arrives after its conversation was left no longer causes an error.
+- The web addresses in a message are links: a click opens them in the browser.
+- The checks to pick messages no longer show under the pointer: they appear on every message once a first one is picked with
+  Select in its menu (right click).
+- A background for each conversation: eleven patterns that repeat, or none, with the colour of the pattern, the colour
+  behind it and the density (few or many shapes). Right click on a conversation in the list, or beside its messages >
+  Conversation Background…, the contact card, or the menu of the bar.
+  "Use as Default" gives it to every conversation without one of its own.
+
 ## 0.14.1
 
 - The actions of a message no longer cause a display loop when they appear under the pointer at the edge of the message (#43).
