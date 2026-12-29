@@ -30,6 +30,7 @@ fn main() {
                 "qml/Composer.qml",
                 "qml/Drafts.qml",
                 "qml/PersonTabs.qml",
+                "qml/HoverBar.qml",
                 "qml/PairDialog.qml",
                 "qml/AboutCard.qml",
                 "qml/ShortcutsCard.qml",
