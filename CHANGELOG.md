@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.1
+
+- The actions of a message no longer cause a display loop when they appear under the pointer at the edge of the message (#43).
+
 ## 0.14.0
 
 - Themes may bring ornaments ([decor] of the theme file, see the noel theme): snow, a frame and figures around the window, in the sidebar, on dialogs and buttons. A window that is already open takes them, and gives them back, when the theme changes. Nothing changes under a theme without them (fili-ui kit v0.43.1).
