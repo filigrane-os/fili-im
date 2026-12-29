@@ -161,6 +161,10 @@ Rectangle {
                     }
                 }
                 FiliButton {
+                    label: Conversations.tr("Background…")
+                    onClicked: { const id = card.chat.id; card.visible = false; win.chooseBackground(id); }
+                }
+                FiliButton {
                     visible: card.unread > 0
                     label: Conversations.tr("Mark as Read")
                     onClicked: card.chats.forEach(c => { if (c.unread > 0) win.rpc("mark_read", { chat: c.id, receipt: true }); })

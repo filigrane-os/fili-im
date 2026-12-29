@@ -47,6 +47,7 @@ pub const ACTIONS: &[&str] = &[
     "select-all",
     "focus-composer",
     "contact-info",
+    "chat-background",
     "record-voice",
     "quick-look",
     "status-available",

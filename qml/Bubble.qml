@@ -43,8 +43,8 @@ Rectangle {
     readonly property bool videoLink: ytId === "" && /\.(mp4|webm|mov|m4v|m3u8)(\?|#|$)/i.test(linkUrl)
     readonly property bool previewsOn: Conversations.linkPreviews()
     readonly property bool card: ytId !== "" && previewsOn && !message.deleted
-    property string ytTitle: ""
-    // Any other link: what the page says about itself (Open Graph), when [links] previews allows it
+    readonly property string ytTitle: card ? og.title || "" : ""
+    // What the page of the link says about itself (Open Graph; the title only for YouTube), when [links] previews allows it
     readonly property string linkMode: Conversations.linkMode()
     property var og: ({})
     property int ogId: 0
@@ -83,18 +83,26 @@ Rectangle {
     property string mediaPath: ""
     property bool fetching: false
     property bool expired: false      // the server no longer has the file: a click asks the phone for it again
+    // An answer may come once the bubble is gone (the conversation changed): nothing of the bubble can be read or written
+    // then. A request keeps `life` and what it needs in its own variables, and looks at life.on first
+    readonly property var life: ({ on: true })
+    Component.onDestruction: life.on = false
     function fetchMedia(thenOpen) {
         if (fetching) return;
         if (mediaPath !== "") { if (thenOpen) win.quickLook(message.id); return; }
         fetching = true;
+        const alive = life, id = message.id, cache = messageCache;
         // Only a click asks the phone again (automatic fetches stay quiet)
         win.rpc("media.fetch", { message: message.id, retry: thenOpen }, r => {
+            cache.note(id, { path: r.path, thumb: r.thumb || "" });
+            if (!alive.on) return;
             expired = false;
             fetching = false;
             mediaPath = r.path;
             thumbPath = r.thumb || "";
             if (thenOpen) win.quickLook(message.id);
         }, e => {
+            if (!alive.on) return;
             fetching = false;
             expired = !!(e && e.code === "expired");
             // Pictures fetched on their own (expired files, offline) stay quiet; a click that fails says so
@@ -108,22 +116,25 @@ Rectangle {
         return (n / 1048576).toFixed(1) + " MB";
     }
     Component.onCompleted: {
-        if (ogWanted) ogId = Conversations.previewLink(linkUrl);
+        const alive = life, id = message.id, cache = messageCache;
+        // A preview kept from an earlier time is there at once, at its final size; the site is asked only without one
+        if (ogWanted || card) {
+            const page = card ? "https://www.youtube.com/watch?v=" + ytId : linkUrl;
+            const kept = Conversations.knownPreview(page);
+            if (kept !== "") og = JSON.parse(kept);
+            else ogId = Conversations.previewLink(page);
+        }
         if (isPicture && (message.media.size || 0) < 15000000) fetchMedia(false);
         // Like a picture, a small PDF is downloaded when it appears
         if (isPdf && (message.media.size || 0) < 10000000)
-            win.rpc("media.page", { message: message.id, page: 1 }, r => { thumbPath = r.path; pdfPages = r.pages; }, () => { });
+            win.rpc("media.page", { message: message.id, page: 1 }, r => { cache.note(id, { thumb: r.path, pages: r.pages }); if (!alive.on) return; thumbPath = r.path; pdfPages = r.pages; }, () => { });
         // A video shows a still picture made from its stream: nothing is downloaded for it
-        if (isVideo) win.rpc("media.thumb", { message: message.id }, r => { thumbPath = r.path; }, () => { });
-        if (card) {
-            const x = new XMLHttpRequest();
-            x.onreadystatechange = () => {
-                if (x.readyState !== XMLHttpRequest.DONE || x.status !== 200) return;
-                try { b.ytTitle = JSON.parse(x.responseText).title || ""; } catch (e) { }
-            };
-            x.open("GET", "https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent("https://www.youtube.com/watch?v=" + ytId));
-            x.send();
-        }
+        if (isVideo) win.rpc("media.thumb", { message: message.id }, r => { cache.note(id, { thumb: r.path }); if (!alive.on) return; thumbPath = r.path; }, () => { });
+        // Already known from the last time it was shown: at its place at once, the answers above only confirm it
+        const known = cache.known(id);
+        if (known.path) mediaPath = known.path;
+        if (known.thumb) thumbPath = known.thumb;
+        if (known.pages) pdfPages = known.pages;
     }
 
     // The bubble is as wide as its widest line (text measured unwrapped), up to maxWidth; everything inside follows it
@@ -139,9 +150,13 @@ Rectangle {
     radius: FiliTheme.radiusWindow
     color: mine ? FiliTheme.surfaceActive : FiliTheme.surface
     property bool highlighted: false
-    border.width: failed || highlighted ? FiliTheme.borderWidth : 0
-    border.color: failed ? FiliTheme.danger : FiliTheme.accentColor
+    // Over a background of the conversation: a thin outline, whatever its colour
+    property bool outlined: false
+    border.width: failed || highlighted || outlined ? FiliTheme.borderWidth : 0
+    border.color: failed ? FiliTheme.danger : highlighted ? FiliTheme.accentColor : FiliTheme.border
 
+    // The players are heavy to create (media backend, audio devices): each one sits in a Loader, made only for a message
+    // that has something to play. Created in every bubble, they made a conversation take most of a second to appear
     Column {
         id: content
         x: FiliTheme.space3
@@ -220,16 +235,20 @@ Rectangle {
                 fillMode: Image.PreserveAspectCrop   // cover: a tall picture fills the box (cropped) instead of floating in black bars
             }
             // A received video plays here; its button (or Space) opens Quick Look where it stopped
-            VideoLink {
+            Loader {
                 id: clip
+                active: b.isVideo
                 anchors.fill: parent
                 visible: b.isVideo
-                message: b.isVideo ? b.message.id : 0
-                poster: b.isVideo && b.thumbPath !== "" ? "file://" + encodeURI(b.thumbPath) : ""
-                compact: true
-                onExpand: at => win.quickLook(b.message.id, at)
-                onPositionChanged: if (position > 0) win.videoPositions[b.message.id] = position
-                Connections { target: win; function onStopInline() { clip.pause(); } }
+                sourceComponent: VideoLink {
+                    id: clipPlayer
+                    message: b.isVideo ? b.message.id : 0
+                    poster: b.isVideo && b.thumbPath !== "" ? "file://" + encodeURI(b.thumbPath) : ""
+                    compact: true
+                    onExpand: at => win.quickLook(b.message.id, at)
+                    onPositionChanged: if (position > 0) win.videoPositions[b.message.id] = position
+                    Connections { target: win; function onStopInline() { clipPlayer.pause(); } }
+                }
             }
             FiliSpinner { anchors.centerIn: parent; size: 72; visible: b.fetching && picture.shown.status !== Image.Ready }
             Text {
@@ -269,12 +288,16 @@ Rectangle {
             height: visible ? 48 : 0
             radius: FiliTheme.radiusControl
             color: FiliTheme.alpha(FiliTheme.background, 0.4)
-            AudioClip {
+            Loader {
                 id: audio
+                active: b.isAudio
                 anchors { fill: parent; leftMargin: FiliTheme.space2; rightMargin: FiliTheme.space2 }
-                message: b.isAudio ? b.message.id : 0
-                label: b.isAudio && b.message.media.kind === "voice" ? Conversations.tr("Voice message") : b.mediaLabel
-                info: b.mediaInfo
+                sourceComponent: AudioClip {
+                    id: audioPlayer
+                    message: b.isAudio ? b.message.id : 0
+                    label: b.isAudio && b.message.media.kind === "voice" ? Conversations.tr("Voice message") : b.mediaLabel
+                    info: b.mediaInfo
+                }
             }
         }
         // Video without a still, document: a chip (click downloads and opens it)
@@ -323,16 +346,20 @@ Rectangle {
             color: FiliTheme.backgroundDeep
             clip: true
             // The thumbnail plays the video in place when clicked; the button on it opens Quick Look
-            VideoLink {
+            Loader {
                 id: ytThumb
+                active: b.card
                 width: parent.width
                 height: width * 9 / 16
-                url: b.card ? b.linkUrl : ""
-                poster: b.card ? "https://i.ytimg.com/vi/" + b.ytId + "/mqdefault.jpg" : ""
-                compact: true
-                onExpand: at => win.quickLook(b.message.id, at)
-                onPositionChanged: if (position > 0) win.videoPositions[b.message.id] = position
-                Connections { target: win; function onStopInline() { ytThumb.pause(); } }
+                sourceComponent: VideoLink {
+                    id: ytThumbPlayer
+                    url: b.card ? b.linkUrl : ""
+                    poster: b.card ? "https://i.ytimg.com/vi/" + b.ytId + "/mqdefault.jpg" : ""
+                    compact: true
+                    onExpand: at => win.quickLook(b.message.id, at)
+                    onPositionChanged: if (position > 0) win.videoPositions[b.message.id] = position
+                    Connections { target: win; function onStopInline() { ytThumbPlayer.pause(); } }
+                }
             }
             Text {
                 id: titleText
@@ -377,22 +404,26 @@ Rectangle {
                 id: ogColumn
                 width: parent.width
                 // A page that is a video (Instagram, TikTok, Vimeo…): the picture plays it in place
-                VideoLink {
+                Loader {
                     id: ogVideo
+                    active: b.siteVideo
                     visible: b.siteVideo
                     width: parent.width
                     height: visible ? Math.round(width * 9 / 16) : 0
-                    url: b.siteVideo ? b.linkUrl : ""
-                    poster: b.og.image || ""
-                    compact: true
-                    onExpand: at => win.quickLook(b.message.id, at)
-                    onPositionChanged: if (position > 0) win.videoPositions[b.message.id] = position
-                    Connections { target: win; function onStopInline() { ogVideo.pause(); } }
+                    sourceComponent: VideoLink {
+                        id: ogVideoPlayer
+                        url: b.siteVideo ? b.linkUrl : ""
+                        poster: b.og.image || ""
+                        compact: true
+                        onExpand: at => win.quickLook(b.message.id, at)
+                        onPositionChanged: if (position > 0) win.videoPositions[b.message.id] = position
+                        Connections { target: win; function onStopInline() { ogVideoPlayer.pause(); } }
+                    }
                 }
                 Image {
                     visible: !b.siteVideo && b.og.image !== undefined && status !== Image.Error
                     width: parent.width
-                    height: visible && status === Image.Ready ? Math.round(width * 0.52) : 0
+                    height: visible ? Math.round(width * 0.52) : 0   // its place is kept while it loads: the messages do not move
                     source: b.ogShown && b.og.image ? b.og.image : ""
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
@@ -457,12 +488,16 @@ Rectangle {
             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: win.quickLook(b.message.id) }
         }
         TextEdit {
+            id: bodyText
             visible: b.body !== "" && !((b.card || b.ogShown) && b.body.trim() === b.linkUrl)
             width: parent.width
             // The text sits apart from the preview above it
             topPadding: b.card || b.ogShown || b.videoLink || b.hasMedia ? FiliTheme.space2 : 0
             // TextEdit has no lineHeight: the plain text goes through a rich-text paragraph that sets it
-            text: "<p style=\"margin:0; white-space:pre-wrap; line-height:" + b.lineHeightPercent + "%\">" + b.body.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") + "</p>"
+            text: "<p style=\"margin:0; white-space:pre-wrap; line-height:" + b.lineHeightPercent + "%\">" + (b.message.deleted ? linkText.escapeHtml(b.body) : linkText.html(b.body, FiliTheme.accentColor)) + "</p>"
+            onLinkActivated: link => Conversations.openUrl(link)
+            LinkText { id: linkText }
+            HoverHandler { cursorShape: bodyText.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.IBeamCursor }
             readOnly: true
             selectByMouse: true
             wrapMode: TextEdit.Wrap

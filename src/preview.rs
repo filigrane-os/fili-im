@@ -361,8 +361,35 @@ fn resolve_video_now(url: &str) -> Value {
     }
 }
 
-/// Fetch a page's start and read it. `None`: not a web address, a private one, unreachable or not a page.
+/// What a link shows. `None`: not a web address, a private one, unreachable or not a page.
 pub fn fetch(url: &str) -> Option<Value> {
+    if let Some(id) = youtube_id(url) {
+        let asked = format!("https://www.youtube.com/oembed?format=json&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3D{id}");
+        return title_from_oembed(&start_of(&asked)?);
+    }
+    let html = start_of(url)?;
+    if !html.contains('<') {
+        return None;
+    }
+    let found = parse(&html, url);
+    (found.get("title").is_some() || found.get("image").is_some()).then_some(found)
+}
+
+/// The video of a `https://www.youtube.com/watch?v=…` address, the form the window asks for.
+fn youtube_id(url: &str) -> Option<&str> {
+    let id = url.strip_prefix("https://www.youtube.com/watch?v=")?;
+    (id.len() == 11 && id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')).then_some(id)
+}
+
+/// The title `YouTube` gives for a video (its page says little without scripts).
+fn title_from_oembed(body: &str) -> Option<Value> {
+    let answer: Value = serde_json::from_str(body).ok()?;
+    let title = answer["title"].as_str().filter(|t| !t.trim().is_empty())?;
+    Some(json!({ "title": title }))
+}
+
+/// The first bytes behind a public web address.
+fn start_of(url: &str) -> Option<String> {
     let (scheme, rest) = url.split_once("://")?;
     if scheme != "http" && scheme != "https" {
         return None;
@@ -412,17 +439,23 @@ pub fn fetch(url: &str) -> Option<Value> {
     let _ = child.stdout.take()?.take(MAX_BYTES).read_to_end(&mut bytes);
     let _ = child.kill();
     let _ = child.wait();
-    let html = String::from_utf8_lossy(&bytes);
-    if !html.contains('<') {
-        return None;
-    }
-    let found = parse(&html, url);
-    (found.get("title").is_some() || found.get("image").is_some()).then_some(found)
+    Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_youtube_video_gives_its_title() {
+        assert_eq!(youtube_id("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), Some("dQw4w9WgXcQ"));
+        assert_eq!(youtube_id("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=3"), None);
+        assert_eq!(youtube_id("https://www.youtube.com/watch?v=dQw4w9Wg%26Q"), None);
+        assert_eq!(youtube_id("https://voidlinux.org/"), None);
+        assert_eq!(title_from_oembed(r#"{"title":"A video","html":"<iframe>"}"#), Some(json!({ "title": "A video" })));
+        assert_eq!(title_from_oembed("Not Found"), None);
+        assert_eq!(title_from_oembed(r#"{"title":" "}"#), None);
+    }
 
     #[test]
     fn open_graph_data_is_read_in_either_attribute_order() {

@@ -8,6 +8,7 @@ pub mod paths;
 pub mod pdf;
 pub mod policy;
 pub mod preview;
+pub mod previews;
 pub mod process_name;
 pub mod protocol;
 pub mod rolodex;

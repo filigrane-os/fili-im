@@ -96,13 +96,16 @@ Rectangle {
     function loadTitle(m) {
         if (m.kind !== "youtube" || titles[m.vid] !== undefined) return;
         titles[m.vid] = "";
-        const x = new XMLHttpRequest();
-        x.onreadystatechange = () => {
-            if (x.readyState !== XMLHttpRequest.DONE || x.status !== 200) return;
-            try { const t = Object.assign({}, ql.titles); t[m.vid] = JSON.parse(x.responseText).title || ""; ql.titles = t; } catch (e) { }
-        };
-        x.open("GET", "https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent("https://www.youtube.com/watch?v=" + m.vid));
-        x.send();
+        const page = "https://www.youtube.com/watch?v=" + m.vid;
+        const kept = Conversations.knownPreview(page);
+        if (kept !== "") setTitle(m.vid, kept);
+        else asked[Conversations.previewLink(page)] = m.vid;
+    }
+    property var asked: ({})           // preview request → video
+    function setTitle(vid, json) { try { const t = Object.assign({}, titles); t[vid] = JSON.parse(json).title || ""; titles = t; } catch (e) { } }
+    Connections {
+        target: Conversations
+        function onLinkPreview(id, json) { const vid = ql.asked[id]; if (vid === undefined) return; delete ql.asked[id]; ql.setTitle(vid, json); }
     }
     function playLink() {
         if (!current || !current.url) return;
