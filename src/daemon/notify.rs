@@ -1,6 +1,6 @@
 //! Desktop notifications (`notify-send`) and the fili-bar's alert files.
 use crate::paths;
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::Mutex;
@@ -8,14 +8,24 @@ use std::time::{Duration, Instant};
 
 /// Messages kept for the bar's tooltip.
 pub const RECENT: i64 = 8;
-/// At most this many notifications in `BURST_WINDOW`; one summary after that, then silence until the window clears.
+/// From this many messages in `BURST_WINDOW`, one summary, then silence for the rest of the window.
 const BURST: usize = 4;
+/// A conversation that said nothing in the window is still announced during the burst of another one, unless this many
+/// conversations already spoke (the catch-up after a suspend).
+const BURST_CHATS: usize = 8;
 const BURST_WINDOW: Duration = Duration::from_secs(10);
 const BODY_LIMIT: usize = 200;
 
 pub struct Notifier {
     enabled: bool,
-    recent: Mutex<VecDeque<Instant>>,
+    recent: Mutex<Recent>,
+}
+
+#[derive(Default)]
+struct Recent {
+    /// Messages of the window: when, and in which conversation.
+    messages: VecDeque<(Instant, i64)>,
+    summary: Option<Instant>,
 }
 
 /// What the user chose on a notification.
@@ -39,6 +49,7 @@ impl Action {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
 enum Verdict {
     Show,
     Summary,
@@ -47,20 +58,27 @@ enum Verdict {
 
 impl Notifier {
     pub fn new(enabled: bool) -> Self {
-        Notifier { enabled, recent: Mutex::new(VecDeque::new()) }
+        Notifier { enabled, recent: Mutex::default() }
     }
 
-    fn verdict(&self, now: Instant) -> Verdict {
+    fn verdict(&self, chat: i64, now: Instant) -> Verdict {
         let mut recent = self.recent.lock().unwrap();
-        while recent.front().is_some_and(|t| now.duration_since(*t) > BURST_WINDOW) {
-            recent.pop_front();
+        while recent.messages.front().is_some_and(|(t, _)| now.duration_since(*t) > BURST_WINDOW) {
+            recent.messages.pop_front();
         }
-        recent.push_back(now);
-        match recent.len() {
-            n if n < BURST => Verdict::Show,
-            n if n == BURST => Verdict::Summary,
-            _ => Verdict::Quiet,
+        let chats: HashSet<i64> = recent.messages.iter().map(|(_, c)| *c).collect();
+        let first_of_chat = !chats.contains(&chat) && chats.len() < BURST_CHATS;
+        recent.messages.push_back((now, chat));
+        if recent.messages.len() < BURST || first_of_chat {
+            return Verdict::Show;
         }
+        // At most one summary per window: a conversation that never stops is recalled from time to time, not forgotten
+        let first = recent.messages.front().map_or(now, |(t, _)| *t);
+        if recent.summary.is_some_and(|t| t >= first) {
+            return Verdict::Quiet;
+        }
+        recent.summary = Some(now);
+        Verdict::Summary
     }
 
     /// A notification for a message of conversation `chat`: one per conversation (a new one replaces the previous),
@@ -72,7 +90,7 @@ impl Notifier {
         }
         // x-fili-panel: the fili-bar shows the bubble under its Messages module and opens that panel, on the
         // conversation named by the argument, instead of the window
-        let (title, body, panel_arg) = match self.verdict(Instant::now()) {
+        let (title, body, panel_arg) = match self.verdict(chat, Instant::now()) {
             Verdict::Show => (title.to_string(), clip(body), chat.to_string()),
             Verdict::Summary => ("Conversations".to_string(), "More new messages".to_string(), String::new()),
             Verdict::Quiet => return,
@@ -160,17 +178,34 @@ mod tests {
 
     #[test]
     fn bursts_become_one_summary() {
+        use Verdict::{Quiet, Show, Summary};
         let notifier = Notifier::new(true);
         let start = Instant::now();
-        let verdicts: Vec<&str> = (0..6)
-            .map(|i| match notifier.verdict(start + Duration::from_millis(i * 100)) {
-                Verdict::Show => "show",
-                Verdict::Summary => "summary",
-                Verdict::Quiet => "quiet",
-            })
-            .collect();
-        assert_eq!(verdicts, ["show", "show", "show", "summary", "quiet", "quiet"]);
-        assert!(matches!(notifier.verdict(start + Duration::from_secs(30)), Verdict::Show));
+        let at = |ms| start + Duration::from_millis(ms);
+        let verdicts: Vec<Verdict> = (0..6).map(|i| notifier.verdict(1, at(i * 100))).collect();
+        assert_eq!(verdicts, [Show, Show, Show, Summary, Quiet, Quiet]);
+        assert_eq!(notifier.verdict(1, at(30_000)), Show);
+    }
+
+    #[test]
+    fn a_burst_in_one_conversation_does_not_hide_another() {
+        let notifier = Notifier::new(true);
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        for i in 0..8 {
+            notifier.verdict(1, at(i * 100));
+        }
+        assert_eq!(notifier.verdict(2, at(3_000)), Verdict::Show, "someone else writes during the burst");
+        assert_eq!(notifier.verdict(2, at(3_100)), Verdict::Quiet);
+    }
+
+    #[test]
+    fn a_catch_up_of_many_conversations_ends_in_one_summary() {
+        let notifier = Notifier::new(true);
+        let start = Instant::now();
+        let verdicts: Vec<Verdict> = (0..20).map(|chat| notifier.verdict(chat, start)).collect();
+        assert_eq!(verdicts.iter().filter(|v| **v == Verdict::Show).count(), BURST_CHATS);
+        assert_eq!(verdicts.iter().filter(|v| **v == Verdict::Summary).count(), 1);
     }
 
     #[test]
