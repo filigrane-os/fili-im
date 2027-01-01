@@ -178,11 +178,11 @@ mod tests {
 
     #[test]
     fn bursts_become_one_summary() {
+        use Verdict::{Quiet, Show, Summary};
         let notifier = Notifier::new(true);
         let start = Instant::now();
         let at = |ms| start + Duration::from_millis(ms);
         let verdicts: Vec<Verdict> = (0..6).map(|i| notifier.verdict(1, at(i * 100))).collect();
-        use Verdict::{Quiet, Show, Summary};
         assert_eq!(verdicts, [Show, Show, Show, Summary, Quiet, Quiet]);
         assert_eq!(notifier.verdict(1, at(30_000)), Show);
     }
