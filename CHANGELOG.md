@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A burst of messages in one conversation no longer silences the others: someone else writing meanwhile is announced.
+
 ## 0.15.0
 
 - Coming back to a conversation shows it at once, pictures included: it was emptied and read again each time. Only what
