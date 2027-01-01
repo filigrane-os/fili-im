@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.15.1
 
 - A burst of messages in one conversation no longer silences the others: someone else writing meanwhile is announced.
+- Menus: one taller than the window scrolls, a submenu without room beside its menu takes its place with a row to go back,
+  and the arrow keys skip separators and unavailable entries in submenus too (fili-ui kit v0.46.0).
 
 ## 0.15.0
 
